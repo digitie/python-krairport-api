@@ -59,3 +59,26 @@ Transport는 별도로 주차장 identity·관측시각·범위·급감 여부�
 메타의 문자열 타입·행 값·원문·점유 0·KST 시각을 보존해 XML 경로에서 오프라인 재생한다.
 합성 2페이지 fixture는 별도로 원천 total·pageNo·numOfRows와 공항 필터 없는 완결 조회를 검증한다.
 SDK 시험 자체는 외부 API·실키·DB를 사용하지 않으며 운영 수집 복구는 소비자의 정규 job으로 확인한다.
+
+## 주차장 식별과 요금의 엄격 해석
+
+`parse_parking_observation(raw, provider=...)`는 `parse_parking_snapshot_values`의 수치·시각 규칙에
+주차장 식별(`ParkingLotRef`)을 더한다. 식별만 필요하면 `parse_parking_lot`, 용량 0(폐쇄 신호)만 보려면
+`parse_parking_capacity`를 쓴다. 세 함수 모두 원문을 오류 메시지에 넣지 않는다.
+
+| 항목 | KAC (`parking-realtime-status/info`) | IIAC (`getTrackingParking`) |
+| --- | --- | --- |
+| 공항 | `aprKor` → 번들 공항표 한글명(KAC만). `aprEng`는 있으면 대소문자 무시 일치 | 항상 `ICN` |
+| 명칭 | `parkingAirportCodeName`(공백 정규화) | `floor`(공백 정규화) |
+| 공식 명칭 | `KAC_PARKING_NAME_ALIASES`로 요금 원천 명칭에 맞춤 | 명칭과 같음 |
+| 터미널 | None | `floor` 앞 `T1`/`T2` (없으면 오류) |
+| 종류 | None | 예약 → 장기 → 화물 → 단기 순 키워드 (없으면 오류) |
+| 총면수/점유 | `parkingFullSpace`/`parkingIstay` | `parkingarea`/`parking` |
+| 관측시각 | `parkingGetdate`+`parkingGettime`, 초 단위 KST | `datetm`, 초 단위 KST |
+
+IIAC 요금(`parse_iiac_parking_fees`)은 `charid`별 설명을 해석한다. `FB…` 표는 `최초 HH:MM … N원`(기본, 0~1개)과
+`HH:MM 초과 … N원`(추가 단위, 정확히 1개), `NF…` 표는 `최대 … N원` 정확히 1개다. 기본 설명이 없으면 원천 표기대로
+첫 구간도 추가 단위로 과금된다(`basic_* = unit_*`). `updated_at`은 그 표 행들의 `datetime` 중 가장 늦은 KST 시각이다.
+원천은 소형차·평일휴일 공통 표만 주므로 대형차·휴일 구분은 소비자가 만들지 않는다.
+알려진 표 id 밖의 행은 다른 안내로 보고 건너뛴다. 실제 원천 응답 표본이 아직 없어(로컬 키 미승인)
+fixture는 transport가 기록한 응답 형태다.

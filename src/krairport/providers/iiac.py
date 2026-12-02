@@ -38,6 +38,7 @@ from krairport.models import (
     Flight,
     FlightSchedule,
     FlightStatusReport,
+    IiacParkingFee,
     ParkingAreaStatus,
     ParkingRawSet,
     PassengerForecast,
@@ -58,6 +59,7 @@ WEATHER_BASE = "https://apis.data.go.kr/B551177/StatusOfPassengerWorldWeatherInf
 PAX_SCHEDULE_BASE = "https://apis.data.go.kr/B551177/PaxFltSched"
 DESTINATION_BASE = "https://apis.data.go.kr/B551177/StatusOfSrvDestinations"
 FACILITY_BASE = "https://apis.data.go.kr/B551177/StatusOfFacility"
+PARKING_FEE_BASE = "https://apis.data.go.kr/B551177/ParkingChargeInfo"
 _SAFE_PATH_PART = re.compile(r"^[A-Za-z0-9_]+$")
 logger = logging.getLogger(__name__)
 _STATUS_LANGS = frozenset({"K", "E"})
@@ -540,6 +542,27 @@ class IiacClient:
         return await collect_parking_pages(
             fetch, _extract_items, provider=Provider.IIAC, page_size=page_size, max_pages=max_pages,
         )
+
+    async def parking_fee_raw_set(
+        self, *, page_size: int = 100, max_pages: int = 5,
+    ) -> ParkingRawSet:
+        """주차요금 설명(`ParkingChargeInfo`) 전체를 주차 현황과 같은 완결성 검증으로 받는다."""
+
+        async def fetch(page: int, size: int) -> Mapping[str, Any]:
+            return await self._http.get_json(
+                f"{PARKING_FEE_BASE}/getParkingChargeInformation",
+                {"type": "json", "pageNo": page, "numOfRows": size},
+            )
+
+        return await collect_parking_pages(
+            fetch, _extract_items, provider=Provider.IIAC, page_size=page_size, max_pages=max_pages,
+        )
+
+    async def parking_fees(self) -> list[IiacParkingFee]:
+        """주차요금 설명을 엄격히 해석한 요금표. 해석 규칙은 `parse_iiac_parking_fees`와 같다."""
+        from krairport.parking import parse_iiac_parking_fees
+
+        return parse_iiac_parking_fees((await self.parking_fee_raw_set()).items)
 
     async def raw_items(
         self,

@@ -106,7 +106,7 @@ client.iiac_raw_items("ShtbusInfo", "getShtbusInfo", {"pageNo": 1})
 | `StatusOfPassengerFlightsDSOdp` | weekly passenger arrivals/departures | raw |
 | `PaxFltSched` | passenger flight schedule | typed |
 | `StatusOfParking` | parking status | typed |
-| `ParkingChargeInfo` | parking charge rules | raw |
+| `ParkingChargeInfo` | parking charge rules | typed (`iiac_parking_fees()`/`parse_iiac_parking_fees`) |
 | `StatusOfArrivals` | arrivals congestion | typed |
 | `PassengerNoticeKR` | passenger forecast | typed |
 | `StatusOfTaxi` | taxi status | typed |

@@ -24,6 +24,7 @@ from krairport.models import (
     Flight,
     FlightSchedule,
     FlightStatusReport,
+    IiacParkingFee,
     PaginatedResult,
     ParkingAreaStatus,
     ParkingFee,
@@ -500,6 +501,16 @@ class KrairportClient:
         selected = normalize_provider(provider)
         client = self.kac if selected is Provider.KAC else self.iiac
         return await client.parking_raw_set(page_size=page_size, max_pages=max_pages)
+
+    async def iiac_parking_fee_raw_set(
+        self, *, page_size: int = 100, max_pages: int = 5,
+    ) -> ParkingRawSet:
+        """인천공항 주차요금 설명 전체의 완결 원시 집합(`parse_iiac_parking_fees` 입력)."""
+        return await self.iiac.parking_fee_raw_set(page_size=page_size, max_pages=max_pages)
+
+    async def iiac_parking_fees(self) -> list[IiacParkingFee]:
+        """인천공항 단기·장기·예약 주차장 소형차 요금표."""
+        return await self.iiac.parking_fees()
 
     async def kac_raw_items(
         self,
