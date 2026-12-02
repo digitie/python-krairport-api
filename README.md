@@ -26,6 +26,19 @@ async with KrairportClient.from_env(retries=0) as client:
 2026-10-25 김포 하루 전체 473편을 별도 제한 조회로 확인했다.
 [공식 명세와 실제 응답의 차이·회귀 근거](docs/kac-flight-gateway.md#공동운항-식별-보완-2026-10-25).
 
+## 공항 하루 출도착 전체 조회 (2026-12-02)
+
+```python
+async with KrairportClient.from_env(retries=0) as client:
+    flights = await client.flight_status(airport_code="ICN", searchday="20261202")
+```
+
+`KrairportClient.flight_status()`는 `ICN`이면 IIAC `StatusOfPassengerFlightsDeOdp`, 그 외는
+`client.kac.flight_status()`로 하루 출발·도착 전체를 읽는다. 인천은 기본 1000행 페이지(하루 약 4회
+GET)로 끝까지 읽는다. 봉투·페이지가 맞지 않으면 예외이고, 행 하나의 이탈은 그 행만 버리고
+`flight_status_report()`의 `dropped_rows`에 센다(`strict=True`면 예외). 공동운항 판매편은 행 그대로
+두고 `codeshare`(판매편 `True`)·`master_flight_id`로 대표 운항편을 알린다(찾지 못하면 비우고 센다). [실제 응답 근거와 검증 정책](docs/iiac-flight-status.md).
+
 ## Debug UI와 fixture replay
 
 `krairport`는 디버그 UI가 테스트 fixture를 만들 수 있도록 `DebugRun`과

@@ -256,7 +256,7 @@ def _raise_for_data_result(data: Mapping[str, Any]) -> None:
     if code in {"20", "30", "31"} or "SERVICE_KEY" in upper or "AUTH" in upper:
         raise KrairportAuthError(message or f"provider result code {code}")
     if code in {"22"} or "LIMIT" in upper or "QUOTA" in upper:
-        raise KrairportRateLimitError(message or f"provider result code {code}")
+        raise KrairportRateLimitError(message or f"provider result code {code}", provider_code=code)
     if code.startswith("5") or code in {"04", "99"}:
         raise KrairportServerError(message or f"provider result code {code}")
     raise KrairportRequestError(message or f"provider result code {code}")
@@ -272,7 +272,7 @@ def _find_header(data: Mapping[str, Any]) -> Mapping[str, Any]:
         if code in {"01", "05"}:
             raise KrairportServerError("공공데이터 GW 서버 장애 또는 응답 시간 초과")
         if code == "23":
-            raise KrairportRateLimitError("공공데이터 GW 접근 호출량 제한")
+            raise KrairportRateLimitError("공공데이터 GW 초당 호출 제한", provider_code="23")
         return {
             "resultCode": header["returnReasonCode"],
             "resultMsg": header.get("returnAuthMsg", ""),

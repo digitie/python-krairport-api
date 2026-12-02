@@ -1,5 +1,12 @@
 # krairport API 명세
 
+## 2026-12-02 IIAC 하루 출도착 전체 조회
+
+`IiacClient.flight_status()`와 공항별로 KAC/IIAC를 고르는 `KrairportClient.flight_status()`를 추가했다.
+DeOdp 행의 `codeshare`(`Master`/`Slave`)는 행의 역할이고 `masterflightid`는 판매편의 대표 운항편이다.
+`airport`/`airportCode`는 상대 공항이며 인천 쪽은 `ICN` 코드만 채운다. 계약과 근거는
+[IIAC 하루 출도착](docs/iiac-flight-status.md)을 따른다.
+
 ## 2026-09-29 KAC GW 계약
 
 KAC 출도착은 `https://apis.data.go.kr/B551178/flight-status/depart` 및 `/arrival`이다.

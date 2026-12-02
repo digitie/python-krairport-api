@@ -68,3 +68,28 @@ async def test_live_kac_parking_fees_returns_data(request: pytest.FixtureRequest
     assert fees
     assert fees[0].airport_code == "GMP"
     assert fees[0].raw
+
+
+@pytest.mark.live_iiac
+async def test_live_iiac_flight_status_reads_a_whole_day(request: pytest.FixtureRequest) -> None:
+    """오늘(KST) 인천 출도착 전체. 기본 실행에서 제외되며 GET 약 4회를 쓴다."""
+    from datetime import datetime, timedelta, timezone
+
+    service_key = _require_live_key(request, "live_iiac")
+    today = datetime.now(timezone(timedelta(hours=9))).strftime("%Y%m%d")
+    async with KrairportClient(
+        kac_service_key=None, iiac_service_key=service_key, retries=0, max_rps=1.0
+    ) as client:
+        try:
+            report = await client.iiac.flight_status_report(searchday=today)
+        except (KrairportAuthError, KrairportServerError) as exc:
+            _skip_unapproved_live_service(exc)
+
+    flights = report.flights
+    assert flights
+    assert {str(flight.direction) for flight in flights} == {"departure", "arrival"}
+    assert all(flight.scheduled_at is not None for flight in flights)
+    # 실제 응답에서 판매편은 거의 모두 응답 안의 대표 운항편에 묶인다.
+    sales = [flight for flight in flights if flight.codeshare is True]
+    assert sales and report.orphan_codeshares <= len(sales) // 20
+    assert sum(report.dropped_rows.values()) <= len(flights) // 100

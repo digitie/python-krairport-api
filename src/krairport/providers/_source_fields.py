@@ -87,6 +87,33 @@ IIAC_PARKING_STATUS = SourceFields(
     known_keys=_keys("terminal", "terminalid", "terno"),
 )
 
+# B551177 StatusOfPassengerFlightsDeOdp 하루 전체
+# (`IiacClient.flight_status`, `_build_status_flight`). 2026-12-02 인천 실응답 4페이지
+# (출발 1179·도착 1166행)에서 아래 키가 모든 행에 있었다(값이 null인 행 포함).
+# 행 고정 표본: `tests/fixtures/iiac_icn_flights_20261202.json`. `airport`(상대 공항 이름)는
+# 출발·도착 모두 같은 키라 이름 필드 둘에 겹치므로 known_keys에 둔다.
+IIAC_FLIGHT_STATUS = SourceFields(
+    endpoint="IIAC StatusOfPassengerFlightsDeOdp",
+    fields={
+        "flight_id": ("flightId",),
+        "flight_unique_id": ("fid",),
+        "scheduled_at": ("scheduleDateTime",),
+        "estimated_at": ("estimatedDateTime",),
+        "airline_name": ("airline",),
+        "codeshare": ("codeshare",),
+        "master_flight_id": ("masterflightid",),
+        "status_korean": ("remark",),
+        "terminal": ("terminalid",),
+        "gate": ("gatenumber",),
+        "line_type": ("typeOfFlight",),
+    },
+    known_keys=_keys(
+        "airport", "airportCode",
+        # 파서는 읽지 않지만 실응답에 있는 키(처음 보는 키 오보 방지).
+        "chkinrange", "fstandposition", "carousel", "exitnumber",
+    ),
+)
+
 # --- 미검증 표(경고만) ------------------------------------------------------------------------
 
 # openapi.airport.co.kr AirportParkingFee. 2026-12-02 http·https 모두 접속되지 않아 실응답 미확인.
@@ -200,7 +227,10 @@ KAC_JEJU_TAXI = SourceFields(
     known_keys=_TAXI_KNOWN,
 )
 
-# B551177 StatusOfPassengerFlights(De)Odp. 로컬 키 미승인으로 실응답 미확인.
+# B551177 StatusOfPassengerFlights(De)Odp 한 페이지(`departures`/`arrivals`의 `_build_flight`).
+# 이 파서의 alias 묶음은 실응답 키와 다르다(`remark`·`airportCode` 등을 읽지 않는다).
+# DeOdp 실응답 키는 위 `IIAC_FLIGHT_STATUS`가 검증했다. 당일 Odp는 실응답 미확인이라
+# 이 표는 미검증으로 둔다.
 # 상태 문구의 실제 키는 kor-travel-transport 운영 파서로 보아 `remark`인데, 파서는
 # remarkKor·rmkKor·statusKor만 읽는다(status_korean은 검사하지 않는다 — 파서 정정은 별도).
 IIAC_FLIGHT = SourceFields(

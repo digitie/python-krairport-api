@@ -43,6 +43,7 @@ BUILDERS: dict[str, tuple[str, str]] = {
     "KAC_BUS": ("kac", "_build_bus_route"),
     "KAC_JEJU_TAXI": ("kac", "_build_taxi_status"),
     "IIAC_FLIGHT": ("iiac", "_build_flight"),
+    "IIAC_FLIGHT_STATUS": ("iiac", "_build_status_flight"),
     "IIAC_PARKING_STATUS": ("iiac", "_build_parking_status"),
     "IIAC_ARRIVAL_CONGESTION": ("iiac", "_build_arrival_congestion"),
     "IIAC_PASSENGER_FORECAST": ("iiac", "_build_passenger_forecast"),
@@ -182,13 +183,31 @@ def test_every_model_method_checks_a_spec(module: str, cls: str) -> None:
         and node.name != "aclose"
     ]
     assert methods
-    for method in methods:
-        calls = {
-            node.func.attr for node in ast.walk(method)
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-            and isinstance(node.func.value, ast.Name) and node.func.value.id == "self"
+    bodies = {
+        node.name: node for node in klass.body
+        if isinstance(node, (ast.AsyncFunctionDef, ast.FunctionDef))
+    }
+
+    def self_calls(node: ast.AST) -> set[str]:
+        return {
+            call.func.attr for call in ast.walk(node)
+            if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+            and isinstance(call.func.value, ast.Name) and call.func.value.id == "self"
         }
-        assert calls & {"_checked", "_rows"}, (cls, method.name)
+
+    def checks(name: str, seen: set[str]) -> bool:
+        # 직접 또는 같은 클래스의 다른 메서드를 거쳐 검사하면 된다(하루 전체 조회 → 방향 읽기).
+        calls = self_calls(bodies[name])
+        if calls & {"_checked", "_rows"} or "check_schema_drift" in {
+            call.func.id for call in ast.walk(bodies[name])
+            if isinstance(call, ast.Call) and isinstance(call.func, ast.Name)
+        }:
+            return True
+        seen.add(name)
+        return any(checks(c, seen) for c in calls if c in bodies and c not in seen)
+
+    for method in methods:
+        assert checks(method.name, set()), (cls, method.name)
 
 
 # --- 판정 규칙 --------------------------------------------------------------------------------
@@ -355,3 +374,51 @@ async def test_raw_items_are_not_checked() -> None:
     client = IiacClient("KEY", session=FakeSession([FakeResponse(json_data=_json(rows))]),
                         retries=0)
     assert await client.raw_items("StatusOfParking", "getTrackingParking") == rows
+
+
+# --- IIAC 하루 출도착(flight_status) -----------------------------------------------------------
+
+_IIAC_DAY = Path(__file__).parent / "fixtures" / "iiac_icn_flights_20261202.json"
+
+
+def _iiac_day() -> dict[str, Any]:
+    recorded: dict[str, Any] = json.loads(_IIAC_DAY.read_text(encoding="utf-8"))
+    return recorded
+
+
+def _iiac_page(rows: list[dict[str, Any]]) -> FakeResponse:
+    return FakeResponse(json_data={"response": {
+        "header": {"resultCode": "00"},
+        "body": {"items": rows, "pageNo": 1, "numOfRows": 1000, "totalCount": len(rows)},
+    }})
+
+
+@pytest.mark.parametrize("direction", ["departure", "arrival"])
+def test_live_iiac_flight_status_rows_match_the_verified_table(direction: str) -> None:
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        check_schema_drift(_iiac_day()[direction], sf.IIAC_FLIGHT_STATUS)
+    assert sf.IIAC_FLIGHT_STATUS.verified and not sf.IIAC_FLIGHT_STATUS.unverified
+
+
+async def test_renamed_iiac_flight_status_key_fails_the_day_not_just_rows() -> None:
+    """키 이름이 바뀌면 모든 행이 '편명 없음'으로 버려지는 대신 형식 변경 오류다."""
+
+    recorded = _iiac_day()
+    rows = [{("flightID" if k == "flightId" else k): v for k, v in row.items()}
+            for row in recorded["departure"]]
+    client = IiacClient("KEY", session=FakeSession([_iiac_page(rows)]), retries=0)
+    with pytest.raises(KrairportSchemaDriftError) as caught:
+        await client.flight_status_report(searchday="20261202")
+    assert caught.value.missing_fields == {"flight_id": ("flightId",)}
+
+
+async def test_iiac_flight_status_warn_mode_keeps_going() -> None:
+    recorded = _iiac_day()
+    rows = [{k: v for k, v in row.items() if k != "gatenumber"} for row in recorded["departure"]]
+    session = FakeSession([_iiac_page(rows), _iiac_page(recorded["arrival"])])
+    async with KrairportClient(iiac_service_key="KEY", session=session, retries=0,
+                               schema_drift="warn") as client:
+        with pytest.warns(KrairportSchemaDriftWarning):
+            report = await client.flight_status_report(airport_code="ICN", searchday="20261202")
+    assert len(report.flights) == len(recorded["departure"]) + len(recorded["arrival"])

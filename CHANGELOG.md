@@ -31,6 +31,21 @@
 - 429/503의 `Retry-After`(초·HTTP-date)를 존중한다. `max_retry_after`(기본 30초, 클라이언트 생성자 인자)를
   넘으면 기다리지 않고 `KrairportRateLimitError`/`KrairportServerError`를 올리며 `retry_after` 속성에 초를 싣는다.
 
+## 미배포 — IIAC 하루 출도착 전체 조회
+
+- `IiacClient.flight_status()`와 통합 `KrairportClient.flight_status(airport_code, searchday)`를 추가했다.
+  인천 DeOdp 출발·도착을 예정시각 기준(`inqtimechcd=S`)으로 페이지 끝까지 읽는다. 봉투·페이지 이탈과
+  다시 읽어도 바뀌는 페이지는 `KrairportParseError`, 행 하나의 이탈은 그 행만 버리고 센다.
+- `FlightStatusReport`·`flight_status_report()`: 버린 행·값을 비운 행·대표 없는 판매편·다시 읽기 수를 돌려준다.
+  `strict=True`면 행 이탈도 실패다.
+- DeOdp `codeshare`(`Master`/`Slave`)·`masterflightid`·`airportCode`·`remark`·`typeOfFlight`·`fid`를
+  `Flight`에 정규화한다. 공동운항 행은 병합하지 않는다. 기존 `departures()`/`arrivals()`는 그대로다.
+- 2026-12-02 인천 실제 응답의 부분 집합을 회귀 fixture로 추가했다(`docs/iiac-flight-status.md`).
+- 형식 변경 감지(#17)에 연결했다: 새 검증 표 `IIAC_FLIGHT_STATUS`(실응답 2,345행으로 확인한 11개 키)로 페이지마다
+  검사하고, 키가 페이지 전체에서 사라지면 행 이탈이 아니라 `KrairportSchemaDriftError`다.
+- `KrairportRateLimitError.provider_code`: 공공데이터 GW `22`(일일 호출량)와 `23`(초당 제한)을 구별한다.
+  HTTP 429처럼 코드가 없으면 `None`. GW 23의 메시지를 "초당 호출 제한"으로 바로잡았다.
+
 ## 미배포 — KAC 운항 GW
 
 - 공동운항의 `fid` 공유를 중복 페이지로 오판해 전체 조회가 실패하던 오류를 수정했다.

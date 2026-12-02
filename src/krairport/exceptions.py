@@ -19,12 +19,16 @@ class KrairportRateLimitError(KrairportError):
     """공급자가 quota/rate limit 때문에 요청을 거부한 오류.
 
     `retry_after`는 공급자가 HTTP `Retry-After`로 알려 준 대기 시간(초)이다.
-    알려 주지 않았으면 `None`.
+    알려 주지 않았으면 `None`. `provider_code`는 공급자 결과 코드다: 공공데이터 GW `22`는
+    일일 호출량 초과, `23`은 초당 호출 제한이다. HTTP 429처럼 코드가 없으면 `None`.
     """
 
-    def __init__(self, *args: object, retry_after: float | None = None) -> None:
+    def __init__(
+        self, *args: object, retry_after: float | None = None, provider_code: str | None = None,
+    ) -> None:
         super().__init__(*args)
         self.retry_after = retry_after
+        self.provider_code = provider_code
 
 
 class KrairportNetworkError(KrairportError):
