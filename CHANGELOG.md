@@ -34,8 +34,10 @@
 ## 미배포 — IIAC 하루 출도착 전체 조회
 
 - `IiacClient.flight_status()`와 통합 `KrairportClient.flight_status(airport_code, searchday)`를 추가했다.
-  인천 DeOdp 출발·도착을 페이지 끝까지 읽고 메타데이터·항목 수·중복·공동운항 관계를 검증한다.
-  불완전하거나 구조가 바뀐 응답은 부분 결과 대신 `KrairportParseError`다.
+  인천 DeOdp 출발·도착을 예정시각 기준(`inqtimechcd=S`)으로 페이지 끝까지 읽는다. 봉투·페이지 이탈과
+  다시 읽어도 바뀌는 페이지는 `KrairportParseError`, 행 하나의 이탈은 그 행만 버리고 센다.
+- `FlightStatusReport`·`flight_status_report()`: 버린 행·값을 비운 행·대표 없는 판매편·다시 읽기 수를 돌려준다.
+  `strict=True`면 행 이탈도 실패다.
 - DeOdp `codeshare`(`Master`/`Slave`)·`masterflightid`·`airportCode`·`remark`·`typeOfFlight`·`fid`를
   `Flight`에 정규화한다. 공동운항 행은 병합하지 않는다. 기존 `departures()`/`arrivals()`는 그대로다.
 - 2026-12-02 인천 실제 응답의 부분 집합을 회귀 fixture로 추가했다(`docs/iiac-flight-status.md`).

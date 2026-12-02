@@ -23,6 +23,7 @@ from krairport.models import (
     BusRoute,
     Flight,
     FlightSchedule,
+    FlightStatusReport,
     PaginatedResult,
     ParkingAreaStatus,
     ParkingFee,
@@ -226,27 +227,48 @@ class KrairportClient:
         searchday: str | date,
         num_of_rows: int | None = None,
         max_pages: int = 20,
+        strict: bool = False,
     ) -> list[Flight]:
+        """`flight_status_report()`의 `flights`만 돌려준다."""
+        report = await self.flight_status_report(
+            airport_code=airport_code, searchday=searchday, num_of_rows=num_of_rows,
+            max_pages=max_pages, strict=strict,
+        )
+        return report.flights
+
+    async def flight_status_report(
+        self,
+        *,
+        airport_code: str,
+        searchday: str | date,
+        num_of_rows: int | None = None,
+        max_pages: int = 20,
+        strict: bool = False,
+    ) -> FlightStatusReport:
         """조회일(KST) 출발·도착 전체. ICN은 IIAC DeOdp, 그 외는 KAC 출도착 GW로 보낸다.
 
-        두 공급자 모두 페이지를 끝까지 읽고 불완전하면 실패한다. 공동운항 판매편은 행 그대로
-        보존하고 `master_flight_id`로 대표 운항편을 알린다(병합하지 않는다).
+        두 공급자 모두 페이지를 끝까지 읽고 페이지가 불완전하면 실패한다.
+        공동운항 판매편은 행 그대로 보존하고 `master_flight_id`로 대표 운항편을 알린다.
+        IIAC는 행 하나의 이탈을 그 행만 버리고 `dropped_rows`에 센다(`strict=True`면 실패).
+        KAC GW는 원래대로 행 이탈도 실패다.
         `num_of_rows`를 생략하면 공급자 기본값(KAC 100, IIAC 1000)을 쓴다.
         """
         searchday_text = _date_to_yyyymmdd(searchday) or ""
         if provider_for_airport(airport_code) is Provider.IIAC:
-            return await self.iiac.flight_status(
+            return await self.iiac.flight_status_report(
                 airport_code=airport_code,
                 searchday=searchday_text,
                 num_of_rows=1000 if num_of_rows is None else num_of_rows,
                 max_pages=max_pages,
+                strict=strict,
             )
-        return await self.kac.flight_status(
+        flights = await self.kac.flight_status(
             airport_code=airport_code,
             searchday=searchday_text,
             num_of_rows=100 if num_of_rows is None else num_of_rows,
             max_pages=max_pages,
         )
+        return FlightStatusReport(flights=flights)
 
     async def aircraft_assignments(
         self,

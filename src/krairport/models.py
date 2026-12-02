@@ -93,6 +93,20 @@ class Flight(KrairportModel):
     raw: RawRecord = Field(default_factory=dict, repr=False)
 
 
+class FlightStatusReport(KrairportModel):
+    """하루 출도착 전체 조회 결과와 행 단위 이탈 집계(사유 → 행 수). 행 값은 담지 않는다."""
+
+    flights: list[Flight]
+    #: 버린 행(편명·예정시각 없음, 해석할 수 없는 예정시각 등).
+    dropped_rows: dict[str, int] = Field(default_factory=dict)
+    #: 남겼지만 값 일부를 비운 행(해석할 수 없는 변경시각, 알 수 없는 공동운항 구분 등).
+    flagged_rows: dict[str, int] = Field(default_factory=dict)
+    #: 대표 운항편을 응답 안에서 찾지 못해 `master_flight_id`를 비운 판매편 수.
+    orphan_codeshares: int = 0
+    #: 조회 중 페이지가 바뀌어 한 방향을 다시 읽은 횟수.
+    rereads: int = 0
+
+
 class AircraftAssignment(KrairportModel):
     airport_code: str
     flight_id: str

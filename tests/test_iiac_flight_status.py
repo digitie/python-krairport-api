@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from krairport import KrairportClient
+from krairport import FlightStatusReport, KrairportClient
 from krairport.exceptions import (
     KrairportParseError,
     KrairportRateLimitError,
@@ -40,10 +40,14 @@ def _page(
 
 
 async def _status(session: FakeSession, **kwargs: Any) -> list[Any]:
+    return (await _report(session, **kwargs)).flights
+
+
+async def _report(session: FakeSession, **kwargs: Any) -> FlightStatusReport:
     async with KrairportClient(
         iiac_service_key="offline-key", session=session, retries=0,
     ) as client:
-        return await client.iiac.flight_status(searchday="20261202", **kwargs)
+        return await client.iiac.flight_status_report(searchday="20261202", **kwargs)
 
 
 async def test_recorded_rows_are_preserved_with_codeshare_roles_and_routes() -> None:
@@ -64,7 +68,7 @@ async def test_recorded_rows_are_preserved_with_codeshare_roles_and_routes() -> 
     params = session.calls[0].params
     assert params["searchday"] == "20261202"
     assert (params["from_time"], params["to_time"]) == ("0000", "2400")
-    assert (params["lang"], params["inqtimechcd"], params["type"]) == ("K", "E", "json")
+    assert (params["lang"], params["inqtimechcd"], params["type"]) == ("K", "S", "json")
     assert (params["pageNo"], params["numOfRows"]) == (1, 1000)
 
     by_id = {(str(flight.direction), flight.flight_id): flight for flight in flights}
@@ -127,52 +131,113 @@ async def test_empty_day_is_an_empty_list(items: Any) -> None:
     assert len(session.calls) == 2
 
 
-def _mutate(fault: str, rows: list[dict[str, Any]]) -> list[FakeResponse]:
-    """정상 출발 페이지를 하나씩 깨뜨린다. 도착 페이지는 뒤에 붙는다(도달하면 안 된다)."""
-    rows = deepcopy(rows)
-    by_id = {row["flightId"]: row for row in rows}
-    if fault == "missing_flight_id":
-        by_id["QR859"]["flightId"] = ""
-    elif fault == "date_only_schedule":
-        by_id["QR859"]["scheduleDateTime"] = "20261202"
-    elif fault == "hhmm_schedule":
-        by_id["QR859"]["scheduleDateTime"] = "0020"
-    elif fault == "missing_schedule":
-        by_id["QR859"]["scheduleDateTime"] = None
-    elif fault == "unknown_codeshare_role":
-        by_id["BA2293"]["codeshare"] = "Partner"
-    elif fault == "slave_without_master_id":
-        by_id["BA2293"]["masterflightid"] = ""
-    elif fault == "slave_self_master":
-        by_id["BA2293"]["masterflightid"] = "BA2293"
-    elif fault == "master_with_master_id":
-        by_id["QR859"]["masterflightid"] = "XX1"
-    elif fault == "slave_master_absent":
-        by_id["BA2293"]["masterflightid"] = "ZZ999"
-    elif fault == "slave_master_other_time":
-        by_id["BA2293"]["scheduleDateTime"] = "202612020025"
-    elif fault == "slave_master_other_route":
-        by_id["BA2293"]["airportCode"] = "LHR"
-    elif fault == "duplicate_row":
-        rows[1] = deepcopy(rows[0])
-    elif fault == "non_object_item":
-        rows[0] = "QR859"  # type: ignore[call-overload]
-    return [_page(rows)]
-
-
-@pytest.mark.parametrize("fault", [
-    "missing_flight_id", "date_only_schedule", "hhmm_schedule", "missing_schedule",
-    "unknown_codeshare_role", "slave_without_master_id", "slave_self_master",
-    "master_with_master_id", "slave_master_absent", "slave_master_other_time",
-    "slave_master_other_route", "duplicate_row", "non_object_item",
-])
-async def test_row_drift_fails_the_whole_lookup(fault: str) -> None:
+def _departures_with(mutate: Any) -> list[FakeResponse]:
+    """출발 페이지 한 장을 고친 뒤 정상 도착 페이지를 붙인다."""
     recorded = _recorded()
-    session = FakeSession([*_mutate(fault, recorded["departure"]), _page(recorded["arrival"])])
+    rows = deepcopy(recorded["departure"])
+    mutate(rows, {row["flightId"]: row for row in rows})
+    return [_page(rows), _page(recorded["arrival"])]
+
+
+def _set(flight_id: str, field: str, value: Any) -> Any:
+    def mutate(_rows: list[dict[str, Any]], by_id: dict[str, dict[str, Any]]) -> None:
+        by_id[flight_id][field] = value
+    return mutate
+
+
+@pytest.mark.parametrize(("mutate", "reason"), [
+    (_set("HU450", "flightId", ""), "missing_flight_id"),
+    (_set("HU450", "scheduleDateTime", None), "missing_schedule"),
+    (_set("HU450", "scheduleDateTime", "20261202"), "bad_schedule"),
+    (_set("HU450", "scheduleDateTime", "2026120299"), "bad_schedule"),
+    (lambda rows, _by_id: rows.__setitem__(0, "QR859"), "not_object"),
+])
+async def test_a_bad_row_is_dropped_and_counted_not_the_whole_day(mutate: Any, reason: str) -> None:
+    session = FakeSession(_departures_with(mutate))
+    report = await _report(session)
+    recorded = _recorded()
+    assert len(report.flights) == len(recorded["departure"]) + len(recorded["arrival"]) - 1
+    assert report.dropped_rows == {reason: 1}
+    assert len(session.calls) == 2
+
+
+async def test_strict_mode_keeps_the_old_hard_failure() -> None:
+    session = FakeSession(_departures_with(_set("HU450", "flightId", "")))
     with pytest.raises(KrairportParseError) as caught:
-        await _status(session)
+        await _report(session, strict=True)
     assert "offline-key" not in str(caught.value)
-    assert len(session.calls) == 1
+
+
+@pytest.mark.parametrize(("value", "expected"), [
+    ("2120", "2026-12-02T21:20:00+09:00"),           # HHMM은 조회일 기준
+    ("2400", "2026-12-03T00:00:00+09:00"),           # 24:00 = 다음 날 00:00
+    ("202612022400", "2026-12-03T00:00:00+09:00"),
+])
+async def test_hhmm_and_2400_times_parse_against_searchday(value: str, expected: str) -> None:
+    session = FakeSession(_departures_with(_set("HU450", "scheduleDateTime", value)))
+    report = await _report(session)
+    flight = next(f for f in report.flights if f.flight_id == "HU450")
+    assert flight.scheduled_at.isoformat() == expected
+    assert report.dropped_rows == {}
+
+
+async def test_unparseable_estimate_keeps_the_row_without_it() -> None:
+    session = FakeSession(_departures_with(_set("HU450", "estimatedDateTime", "soon")))
+    report = await _report(session)
+    assert next(f for f in report.flights if f.flight_id == "HU450").estimated_at is None
+    assert report.flagged_rows == {"bad_estimated": 1}
+
+
+@pytest.mark.parametrize("mutate", [
+    _set("BA2293", "masterflightid", ""),
+    _set("BA2293", "masterflightid", "BA2293"),
+    _set("BA2293", "masterflightid", "ZZ999"),                 # 다른 방향·전날 등 응답 밖
+    _set("BA2293", "scheduleDateTime", "202612020025"),        # 자정·일정 변경으로 시각이 다름
+    _set("BA2293", "airportCode", "LHR"),                      # 경유지가 다른 노선
+])
+async def test_orphan_codeshare_stays_its_own_row(mutate: Any) -> None:
+    report = await _report(FakeSession(_departures_with(mutate)))
+    orphan = next(f for f in report.flights if f.flight_id == "BA2293")
+    assert orphan.codeshare is True and orphan.master_flight_id is None
+    assert report.orphan_codeshares == 1
+    others = [f for f in report.flights if f.master_flight_id == "QR859"]
+    assert len(others) == 5  # 나머지 판매편 관계는 그대로
+
+
+async def test_slaves_of_a_dropped_master_become_orphans() -> None:
+    report = await _report(FakeSession(_departures_with(_set("QR859", "flightId", ""))))
+    assert report.dropped_rows == {"missing_flight_id": 1}
+    assert report.orphan_codeshares == 6
+
+
+async def test_master_without_codeshare_field_still_anchors_its_slaves() -> None:
+    def mutate(_rows: list[dict[str, Any]], by_id: dict[str, dict[str, Any]]) -> None:
+        del by_id["QR859"]["codeshare"]
+    report = await _report(FakeSession(_departures_with(mutate)))
+    assert report.orphan_codeshares == 0
+    assert next(f for f in report.flights if f.flight_id == "QR859").codeshare is None
+
+
+async def test_strict_mode_rejects_orphan_codeshares() -> None:
+    session = FakeSession(_departures_with(_set("BA2293", "masterflightid", "ZZ999")))
+    with pytest.raises(KrairportParseError):
+        await _report(session, strict=True)
+
+
+async def test_master_naming_itself_is_accepted_and_other_master_ids_are_flagged() -> None:
+    report = await _report(FakeSession(_departures_with(_set("QR859", "masterflightid", "QR859"))))
+    assert next(f for f in report.flights if f.flight_id == "QR859").master_flight_id == "QR859"
+    assert report.flagged_rows == {} and report.orphan_codeshares == 0
+    report = await _report(FakeSession(_departures_with(_set("QR859", "masterflightid", "XX1"))))
+    assert next(f for f in report.flights if f.flight_id == "QR859").master_flight_id is None
+    assert report.flagged_rows == {"master_id_on_operating_row": 1}
+
+
+async def test_unknown_codeshare_role_is_flagged_and_kept() -> None:
+    report = await _report(FakeSession(_departures_with(_set("BA2293", "codeshare", "Partner"))))
+    flight = next(f for f in report.flights if f.flight_id == "BA2293")
+    assert flight.codeshare is None
+    assert report.flagged_rows == {"unknown_codeshare": 1}
 
 
 def _envelope(body: dict[str, Any]) -> FakeResponse:
@@ -196,14 +261,31 @@ async def test_page_envelope_drift_is_a_parse_error(response: FakeResponse) -> N
         await _status(FakeSession([response]))
 
 
-async def test_page_metadata_change_mid_read_fails() -> None:
-    rows = _recorded()["departure"]
+async def test_page_shift_rereads_the_direction_once() -> None:
+    recorded = _recorded()
+    rows = recorded["departure"]
     session = FakeSession([
         _page(rows[:10], page=1, size=10, total=len(rows)),
-        _page(rows[10:20], page=2, size=10, total=len(rows) + 1),
+        _page(rows[10:20], page=2, size=10, total=len(rows) + 1),   # 조회 중 총건수 변경
+        _page(rows[:10], page=1, size=10, total=len(rows)),
+        _page(rows[10:20], page=2, size=10, total=len(rows)),
+        _page(rows[20:], page=3, size=10, total=len(rows)),
+        _page(recorded["arrival"][:10], page=1, size=10, total=len(recorded["arrival"])),
+        _page(recorded["arrival"][10:], page=2, size=10, total=len(recorded["arrival"])),
     ])
-    with pytest.raises(KrairportParseError, match="변경"):
-        await _status(session, num_of_rows=10)
+    report = await _report(session, num_of_rows=10)
+    assert report.rereads == 1
+    assert len(report.flights) == len(rows) + len(recorded["arrival"])
+    assert [call.params["pageNo"] for call in session.calls] == [1, 2, 1, 2, 3, 1, 2]
+
+
+async def test_duplicate_row_rereads_then_fails_if_it_persists() -> None:
+    rows = deepcopy(_recorded()["departure"])
+    rows[1] = deepcopy(rows[0])
+    session = FakeSession([_page(rows), _page(rows)])
+    with pytest.raises(KrairportParseError, match="다시 읽어도"):
+        await _report(session)
+    assert len(session.calls) == 2
 
 
 async def test_truncated_page_fails_instead_of_returning_a_partial_day() -> None:
@@ -213,15 +295,12 @@ async def test_truncated_page_fails_instead_of_returning_a_partial_day() -> None
         await _status(session, num_of_rows=10)
 
 
-async def test_page_budget_exhaustion_fails() -> None:
+async def test_page_budget_is_checked_from_total_count_after_page_one() -> None:
     rows = _recorded()["departure"]
-    session = FakeSession([
-        _page(rows[:10], page=1, size=10, total=len(rows)),
-        _page(rows[10:20], page=2, size=10, total=len(rows)),
-    ])
+    session = FakeSession([_page(rows[:10], page=1, size=10, total=len(rows))])
     with pytest.raises(KrairportParseError, match="예산"):
-        await _status(session, num_of_rows=10, max_pages=2)
-    assert len(session.calls) == 2
+        await _status(session, num_of_rows=10, max_pages=2)   # 22행 = 3페이지 > 2
+    assert len(session.calls) == 1
 
 
 async def test_single_item_object_is_accepted() -> None:
@@ -272,3 +351,22 @@ async def test_english_remark_goes_to_status_english() -> None:
     flights = await _status(session, lang="E")
     assert flights[0].status_english == "DEPARTED" and flights[0].status_korean is None
     assert session.calls[0].params["lang"] == "E"
+
+
+async def test_facade_report_for_kac_wraps_the_strict_gateway_read() -> None:
+    recorded = _recorded()
+    session = FakeSession([_page(recorded["departure"]), _page(recorded["arrival"])])
+    async with KrairportClient(
+        kac_service_key="k", iiac_service_key="k", session=session, retries=0,
+    ) as client:
+        icn = await client.flight_status_report(airport_code="ICN", searchday="20261202")
+
+        async def fake_kac(**kwargs: Any) -> list[Any]:
+            assert kwargs["num_of_rows"] == 100 and kwargs["searchday"] == "20261202"
+            return icn.flights[:1]
+
+        client.kac.flight_status = fake_kac  # type: ignore[method-assign]
+        gmp = await client.flight_status_report(airport_code="GMP", searchday=date(2026, 12, 2))
+    assert gmp.flights == icn.flights[:1]
+    counts = (gmp.dropped_rows, gmp.flagged_rows, gmp.orphan_codeshares, gmp.rereads)
+    assert counts == ({}, {}, 0, 0)

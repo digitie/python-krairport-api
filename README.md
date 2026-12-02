@@ -35,9 +35,9 @@ async with KrairportClient.from_env(retries=0) as client:
 
 `KrairportClient.flight_status()`는 `ICN`이면 IIAC `StatusOfPassengerFlightsDeOdp`, 그 외는
 `client.kac.flight_status()`로 하루 출발·도착 전체를 읽는다. 인천은 기본 1000행 페이지(하루 약 4회
-GET)로 끝까지 읽고, 메타데이터·항목 수·공동운항 관계가 맞지 않으면 부분 결과 대신 예외다.
-공동운항 판매편은 행 그대로 두고 `codeshare`(판매편 `True`)·`master_flight_id`로 대표 운항편을
-알린다. [실제 응답 근거와 검증 정책](docs/iiac-flight-status.md).
+GET)로 끝까지 읽는다. 봉투·페이지가 맞지 않으면 예외이고, 행 하나의 이탈은 그 행만 버리고
+`flight_status_report()`의 `dropped_rows`에 센다(`strict=True`면 예외). 공동운항 판매편은 행 그대로
+두고 `codeshare`(판매편 `True`)·`master_flight_id`로 대표 운항편을 알린다(찾지 못하면 비우고 센다). [실제 응답 근거와 검증 정책](docs/iiac-flight-status.md).
 
 ## Debug UI와 fixture replay
 
