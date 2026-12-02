@@ -54,8 +54,14 @@ BUILDERS: dict[str, tuple[str, str]] = {
     "IIAC_SERVICE_DESTINATION": ("iiac", "_build_service_destination"),
     "IIAC_FACILITY": ("iiac", "_build_facility"),
 }
+#: 모델 builder가 아니라 `krairport.parking`의 엄격 parser가 읽는 표.
+#: alias 대응은 그 parser가 각 alias 없이는
+#: 거부하는지로 확인한다(`tests/test_parking_fee_parsing.py`).
+PARSER_SPECS = {"IIAC_PARKING_FEE"}
 #: 모델로 만들지 않고 원시 행을 돌려주는 메서드(형식 변경 검사 대상 아님).
-RAW_METHODS = {"raw_items", "parking_raw_set", "flight_status_detail_raw_items"}
+RAW_METHODS = {
+    "raw_items", "parking_raw_set", "parking_fee_raw_set", "flight_status_detail_raw_items",
+}
 
 
 def _live(name: str) -> list[dict[str, Any]]:
@@ -169,7 +175,7 @@ def test_table_aliases_equal_the_parser_aliases(spec_name: str) -> None:
 
 def test_every_spec_is_mapped_to_a_builder() -> None:
     specs = {name for name, value in vars(sf).items() if isinstance(value, SourceFields)}
-    assert specs == set(BUILDERS)
+    assert specs == set(BUILDERS) | PARSER_SPECS
 
 
 @pytest.mark.parametrize(("module", "cls"), [("kac", "KacClient"), ("iiac", "IiacClient")])

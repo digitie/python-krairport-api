@@ -407,12 +407,14 @@ KrairportError
   속성: `endpoint`·`missing_fields`(필드 → 원천 키)·`unexpected_keys`(처음 보는 키, 최대 10개)·`unverified_fields`.
 - 실응답으로 확인하지 못한 필드(`[미검증]`)만 사라지면 모드와 무관하게 `KrairportSchemaDriftWarning` 경고만 낸다.
 - `KrairportClient(..., schema_drift="warn")`(또는 `KacClient`·`IiacClient`)로 예외를 경고로 낮출 수 있다(기본 `"raise"`).
-- `raw_items`·`parking_raw_set` 같은 원시 행 API는 검사하지 않는다.
+- `raw_items`·`parking_raw_set` 같은 원시 행 API는 검사하지 않는다. 예외: `iiac_parking_fee_raw_set`은
+  소비자가 그 행을 `parse_iiac_parking_fees`에 넘기므로 `IIAC_PARKING_FEE` 표를 검사한다.
 
-현재 범위(표 18개, 모델 메서드 전부):
+현재 범위(표 20개, 모델 메서드 전부와 `iiac_parking_fee_raw_set`):
 
 - 실응답으로 검증(예외): KAC 출도착 GW 13필드(`fid`는 대체 경로가 있어 경고만), KAC 주차 GW 4필드,
-  IIAC 주차 4필드, KAC 주차요금의 `parking_name`.
+  IIAC 주차 4필드, IIAC 주차요금 3필드(`charid`·`chardesc`·`datetime`, 원시 집합 경로 포함),
+  KAC 주차요금의 `parking_name`.
 - 미검증(경고만): KAC 주차요금 금액 6필드. 그리고 실응답을 뜨지 못한 14개 표(KAC 항공기·스케줄·시설·버스·
   제주 택시, IIAC 출도착·입국장 혼잡·승객 예고·택시·버스·세계날씨·스케줄·취항지·시설)는 식별 필드 1~2개만 본다.
 - IIAC 출도착의 상태 문구는 검사하지 않는다. 실제 키가 `remark`로 보이는데 파서는 `remarkKor`·`rmkKor`·`statusKor`만
@@ -555,6 +557,39 @@ tests/
 
 IIAC의 14자리 시각 뒤 정확히 `.000`이 붙는 실제 원문도 같은 초의 KST로 허용한다.
 비영 소수부는 정밀도를 버려 승인하지 않고 거부하며, 원문과 과거 날짜는 보존한다.
+
+## 주차 현황·요금의 엄격 해석(수집 소비자용)
+
+HTTP를 호출하지 않는 공개 parser다. 원문은 오류 메시지에 넣지 않는다.
+
+```python
+from krairport import (
+    parse_parking_observation, parse_parking_lot, parse_parking_capacity,
+    parse_iiac_parking_fees, parse_kac_parking_fee, PARKING_SOURCE_URLS,
+)
+
+receipt = await client.parking_raw_set(provider="kac")
+rows = [parse_parking_observation(item, provider="kac") for item in receipt.items]
+fees = parse_iiac_parking_fees((await client.iiac_parking_fee_raw_set()).items)
+```
+
+- `parse_parking_observation(raw, provider=)` → `ParkingObservation(lot, total_spaces, occupied_spaces,
+  observed_at, raw)`. 수치·시각은 `parse_parking_snapshot_values`와 같은 규칙이다. 관측시각 정밀도는 원천을 따른다:
+  KAC `parkingGettime`은 초, IIAC `datetm`은 14자리(`…SS.000`)면 초, 12자리·`YYYY-MM-DD HH:MM`이면 분이다.
+- `parse_parking_lot(raw, provider=)` → `ParkingLotRef`(수치·시각을 보지 않는 주차장 식별).
+  KAC는 `aprKor`를 번들 공항표 한글명으로 대응하고(`aprEng`가 있으면 일치 검사), 실시간 명칭을 요금 원천 공식 명칭
+  (`canonical_parking_name`, `KAC_PARKING_NAME_ALIASES`)으로 맞춘다. IIAC는 `floor` 앞 `T1`/`T2`와
+  예약→장기→화물→단기 키워드로 `terminal`·`category`를 정한다. 미지 공항·명칭 누락·터미널/종류 없는 명칭은 오류다.
+  미지 공항은 `KrairportUnknownAirportError`(`KrairportParseError` 하위)라 공항 범위로 거르는 소비자가 그 행만 건너뛸 수 있다.
+- `parse_parking_capacity(raw, provider=)` → 원천이 보고한 총면수(정확히 0이면 폐쇄 신호).
+- `parse_iiac_parking_fees(items)` → `list[IiacParkingFee]`. `ParkingChargeInfo`의 단기·장기·예약 표
+  (`IIAC_PARKING_FEE_PROFILES`)만 해석하고 다른 `charid` 행은 건너뛴다. 필수 규칙(추가 단위·일 최대·있는 기본 설명·
+  유효한 `datetime`)을 찾지 못할 때만 `KrairportParseError`이고, 그 밖의 설명은 건너뛰어 `skipped_descriptions`로
+  세며 WARNING·`KrairportSchemaDriftWarning`을 낸다. `datetime`은 앞 14/12자리 숫자로 정규화한다(실응답은 12자리, 분).
+- `KrairportClient.iiac_parking_fee_raw_set()`/`iiac_parking_fees()`: https 완결 조회. 원시 집합에도 형식 변경 감지
+  (`IIAC_PARKING_FEE`, 2026-12-02 실응답으로 검증)를 건다.
+- `parse_kac_parking_fee(raw, airport_code=)` → `ParkingFee`(`parking_fees()`와 같은 규칙).
+- `PARKING_SOURCE_URLS`: `kac_parking`·`kac_parking_fee`·`iiac_parking`·`iiac_parking_fee` 원천 URL(감사 라벨용).
 
 ## KAC 주차 현황 GW
 

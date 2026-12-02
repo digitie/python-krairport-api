@@ -38,6 +38,7 @@ from krairport.models import (
     Flight,
     FlightSchedule,
     FlightStatusReport,
+    IiacParkingFee,
     ParkingAreaStatus,
     ParkingRawSet,
     PassengerForecast,
@@ -58,6 +59,7 @@ WEATHER_BASE = "https://apis.data.go.kr/B551177/StatusOfPassengerWorldWeatherInf
 PAX_SCHEDULE_BASE = "https://apis.data.go.kr/B551177/PaxFltSched"
 DESTINATION_BASE = "https://apis.data.go.kr/B551177/StatusOfSrvDestinations"
 FACILITY_BASE = "https://apis.data.go.kr/B551177/StatusOfFacility"
+PARKING_FEE_BASE = "https://apis.data.go.kr/B551177/ParkingChargeInfo"
 _SAFE_PATH_PART = re.compile(r"^[A-Za-z0-9_]+$")
 logger = logging.getLogger(__name__)
 _STATUS_LANGS = frozenset({"K", "E"})
@@ -103,7 +105,11 @@ class IiacClient:
         await self._http.aclose()
 
     def _rows(self, data: Mapping[str, Any], spec: SourceFields) -> list[dict[str, Any]]:
-        rows = _extract_items(data)
+        return self._checked(_extract_items(data), spec)
+
+    def _checked(
+        self, rows: list[dict[str, Any]], spec: SourceFields,
+    ) -> list[dict[str, Any]]:
         check_schema_drift(rows, spec, self._schema_drift)
         return rows
 
@@ -540,6 +546,37 @@ class IiacClient:
         return await collect_parking_pages(
             fetch, _extract_items, provider=Provider.IIAC, page_size=page_size, max_pages=max_pages,
         )
+
+    async def parking_fee_raw_set(
+        self, *, page_size: int = 100, max_pages: int = 5,
+    ) -> ParkingRawSet:
+        """주차요금 설명(`ParkingChargeInfo`) 전체를 주차 현황과 같은 완결성 검증으로 받는다.
+
+        원시 집합이지만 형식 변경 감지(`IIAC_PARKING_FEE`, 실응답 검증)를 건다.
+        소비자가 이 집합을 `parse_iiac_parking_fees`에 넘기므로 키가 사라진 응답을
+        여기서 먼저 `KrairportSchemaDriftError`로 막는다.
+        """
+        from krairport.providers._source_fields import IIAC_PARKING_FEE
+
+        async def fetch(page: int, size: int) -> Mapping[str, Any]:
+            return await self._http.get_json(
+                f"{PARKING_FEE_BASE}/getParkingChargeInformation",
+                {"type": "json", "pageNo": page, "numOfRows": size},
+            )
+
+        receipt = await collect_parking_pages(
+            fetch, _extract_items, provider=Provider.IIAC, page_size=page_size, max_pages=max_pages,
+        )
+        self._checked(list(receipt.items), IIAC_PARKING_FEE)
+        return receipt
+
+    async def parking_fees(self) -> list[IiacParkingFee]:
+        """주차요금 설명을 엄격히 해석한 요금표. 해석 규칙은 `parse_iiac_parking_fees`와 같다."""
+        from krairport.parking import parse_iiac_parking_fees
+        from krairport.providers._source_fields import IIAC_PARKING_FEE
+
+        rows = list((await self.parking_fee_raw_set()).items)
+        return parse_iiac_parking_fees(self._checked(rows, IIAC_PARKING_FEE))
 
     async def raw_items(
         self,

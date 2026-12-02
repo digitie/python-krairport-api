@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
 from datetime import datetime
-from typing import Any, Generic, TypeVar
+from typing import Any, Generic, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -56,6 +56,62 @@ class ParkingSnapshotValues(KrairportModel):
     total_spaces: int
     occupied_spaces: int
     observed_at: datetime
+
+
+ParkingLotCategory = Literal["short", "long", "reserved", "cargo"]
+
+
+class ParkingLotRef(KrairportModel):
+    """주차 현황 원문 한 행이 가리키는 주차장. 수치·시각은 보지 않는다.
+
+    `parking_name`은 원천 명칭(공백만 정규화), `canonical_parking_name`은 같은 기관의 요금
+    원천과 맞춘 공식 명칭이다(KAC 실시간 `국제선 지하` → 요금 `국제선 지하주차장`).
+    IIAC는 두 값이 같다. `terminal`·`category`는 IIAC 명칭에서만 해석하고 KAC는 None이다.
+    """
+
+    provider: Provider
+    airport_code: str
+    airport_name_korean: str
+    airport_name_english: str | None
+    parking_name: str
+    canonical_parking_name: str
+    terminal: str | None
+    category: ParkingLotCategory | None
+
+
+class ParkingObservation(KrairportModel):
+    """엄격히 해석한 주차 현황 한 행. 누락·오류 값을 0이나 현재시각으로 바꾸지 않는다."""
+
+    lot: ParkingLotRef
+    total_spaces: int
+    occupied_spaces: int
+    observed_at: datetime
+    raw: RawRecord = Field(default_factory=dict, repr=False)
+
+
+class IiacParkingFee(KrairportModel):
+    """IIAC `ParkingChargeInfo` 요금 설명(`charid`/`chardesc`)을 해석한 소형차 요금표 하나.
+
+    한 요금표(`charge_id`)가 `parking_names`의 T1/T2 주차장에 함께 적용된다. 원천은 평일·휴일과
+    대형차를 구분하지 않는다. 기본 구간 설명이 없으면 원천 표기대로 첫 구간도 추가 단위로
+    과금되므로 `basic_*`는 `unit_*`와 같다. 금액은 원, 시간은 분이다. `updated_at`은 표 행들의 원천
+    `datetime`(분 단위, 실응답 `YYYYMMDDHHMM`) 중 가장 늦은 KST 시각이다.
+    """
+
+    charge_id: str
+    daily_max_charge_id: str
+    category: ParkingLotCategory
+    parking_names: tuple[str, ...]
+    basic_minutes: int
+    basic_fee: int
+    unit_minutes: int
+    unit_fee: int
+    daily_max_fee: int
+    updated_at: datetime
+    #: 이 표에서 해석하지 않고 건너뛴 설명 행 수(모르는 문구·중복·여분의 최대 행). 0이 정상이다.
+    skipped_descriptions: int = 0
+    raw_charge_items: tuple[RawRecord, ...] = Field(default=(), repr=False)
+    raw_daily_max_items: tuple[RawRecord, ...] = Field(default=(), repr=False)
 
 
 class ParkingRawSet(KrairportModel):

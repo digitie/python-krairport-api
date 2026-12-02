@@ -331,3 +331,16 @@ IIAC_FACILITY = SourceFields(
     verified=False,
     known_keys=_FACILITY_KNOWN | _COORDINATE_KNOWN,
 )
+
+# B551177 ParkingChargeInfo/getParkingChargeInformation.
+# 2026-12-02 실응답 35행의 키는 charid·chardesc·datetime 셋뿐이다
+# (tests/data/live_20261202/iiac_parking_charge_info.json).
+# 파서는 `krairport.parking.parse_iiac_parking_fees`.
+IIAC_PARKING_FEE = SourceFields(
+    endpoint="IIAC ParkingChargeInfo/getParkingChargeInformation",
+    fields={
+        "charge_id": ("charid",),
+        "description": ("chardesc",),
+        "updated_at": ("datetime",),
+    },
+)

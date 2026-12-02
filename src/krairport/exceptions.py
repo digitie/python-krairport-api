@@ -50,6 +50,14 @@ class KrairportParseError(KrairportError):
     """공급자 응답을 기대 구조로 파싱하지 못한 경우."""
 
 
+class KrairportUnknownAirportError(KrairportParseError):
+    """원천 행의 공항 이름이 번들 공항표의 어느 공항과도 맞지 않는다(미지·미지원 공항).
+
+    필드 누락·형식 변경과 달리 행 자체는 온전하다.
+    공항 범위로 거르는 소비자가 이 행만 건너뛸 수 있게 구분한다.
+    """
+
+
 class KrairportSchemaDriftError(KrairportParseError):
     """원천 응답 형식이 바뀌어 모델 필드의 원천 키가 페이지 전체에서 사라진 경우.
 

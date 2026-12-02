@@ -1,3 +1,22 @@
+## 미배포 — 주차 현황·요금의 엄격 해석 공개 API
+
+- `parse_parking_observation`/`parse_parking_lot`/`parse_parking_capacity`와 `ParkingObservation`·
+  `ParkingLotRef`를 추가했다. KAC는 `aprKor`를 번들 공항표의 한글명으로 공항 코드에 대응하고
+  (`aprEng`가 있으면 일치 검사), 실시간 명칭을 요금 원천 공식 명칭으로 맞춘다
+  (`KAC_PARKING_NAME_ALIASES`). IIAC는 `floor`에서 T1/T2 터미널과 단기·장기·예약·화물 종류를 해석한다.
+  누락·미지 공항·터미널 없는 명칭·미지 종류는 `KrairportParseError`이며 0·현재시각·기본 명칭으로 바꾸지 않는다.
+- IIAC 주차요금 `ParkingChargeInfo/getParkingChargeInformation`을 typed로 지원한다:
+  `parse_iiac_parking_fees`·`IiacParkingFee`·`KrairportClient.iiac_parking_fees()`·
+  `iiac_parking_fee_raw_set()`(주차 현황과 같은 완결성 검증, https). 단기·장기·예약 표(`FB/NF0000000{1,2,3}`)만
+  해석하고 다른 `charid` 행은 설명을 보기 전에 건너뛴다. 필수 규칙(추가 단위·일 최대·있는 기본 설명·유효한
+  `datetime`)을 찾지 못할 때만 오류이고, 모르는 설명·중복·여분의 최대 행은 건너뛰어 `skipped_descriptions`로 세고
+  경고한다. `datetime`은 앞 14/12자리 숫자로 정규화한다. 2026-12-02 실응답 35행(15개 표)으로 확인했다.
+- 미지 KAC 공항은 `KrairportUnknownAirportError`(`KrairportParseError` 하위)다. 필드 누락과 구분해 범위 필터가 그 행만 건너뛸 수 있다.
+- `parse_kac_parking_fee`로 KAC 요금 원문 한 행을 `parking_fees()`와 같은 규칙으로 해석한다.
+- `PARKING_SOURCE_URLS`로 주차 현황·요금 원천 URL을 공개한다(감사 라벨용).
+- IIAC 요금 응답에도 공용 형식 변경 감지(`_drift.py`)를 건다(`IIAC_PARKING_FEE` 표, 실응답 검증).
+  원시 집합 `iiac_parking_fee_raw_set()`에서도 검사한다.
+
 ## 미배포 — 원천 형식 변경 감지
 
 - 모델 메서드가 응답(페이지)마다 operation별 "모델 필드 → 원천 키" 표를 확인해, 필드의 원천 키가 모든 행에서
