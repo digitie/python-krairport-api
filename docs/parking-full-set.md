@@ -80,5 +80,13 @@ IIAC 요금(`parse_iiac_parking_fees`)은 `charid`별 설명을 해석한다. `F
 `HH:MM 초과 … N원`(추가 단위, 정확히 1개), `NF…` 표는 `최대 … N원` 정확히 1개다. 기본 설명이 없으면 원천 표기대로
 첫 구간도 추가 단위로 과금된다(`basic_* = unit_*`). `updated_at`은 그 표 행들의 `datetime` 중 가장 늦은 KST 시각이다.
 원천은 소형차·평일휴일 공통 표만 주므로 대형차·휴일 구분은 소비자가 만들지 않는다.
-알려진 표 id 밖의 행은 다른 안내로 보고 건너뛴다. 실제 원천 응답 표본이 아직 없어(로컬 키 미승인)
-fixture는 transport가 기록한 응답 형태다.
+알려진 표 id 밖의 행은 다른 안내로 보고 건너뛴다.
+
+### fixture 출처(요금)
+
+- IIAC 요금 실응답 표본은 아직 없다(로컬 키가 B551177 ParkingChargeInfo에 미승인).
+  `transport_iiac_parking_fee_20260508.json`은 transport 시험·표본의 설명 문구 형태이며 실제 바이트가 아니다.
+- KAC 요금 원문도 기록된 실응답이 없다. `transport_kac_parking_fee_gmp.xml`은 transport가 2026-08-23 실키로 확인한
+  camelCase 필드명(`siteName`·`parkingParkingName`·`parkingBasicAccount`…)에 합성 금액을 넣은 것이다.
+  `kac_parking_fee.xml`의 `parkingName`·`parkingDayMaxAccount`는 최초 골격 커밋의 가정이며 #13 이후 별칭(뒤 순위)으로만 남는다.
+  `openapi.airport.co.kr`에 다시 닿으면 실응답 한 건을 기록해 필드를 검증으로 올린다.
