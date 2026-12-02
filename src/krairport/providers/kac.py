@@ -8,6 +8,12 @@ from datetime import datetime
 from typing import Any, cast
 
 from krairport._convert import first_value, strip_or_none, to_bool_or_none, to_int_or_none
+from krairport._drift import (
+    SchemaDriftMode,
+    SourceFields,
+    check_schema_drift,
+    validate_schema_drift_mode,
+)
 from krairport._http import DEFAULT_MAX_RETRY_AFTER, HttpClient, SessionLike
 from krairport._parking_pages import collect_parking_pages
 from krairport._ratelimit import AsyncTokenBucket
@@ -28,6 +34,7 @@ from krairport.models import (
     ParkingRawSet,
     TaxiStatus,
 )
+from krairport.providers import _source_fields as fields
 
 STATUS_BASE = "https://apis.data.go.kr/B551178/flight-status"
 AIRCRAFT_BASE = "http://openapi.airport.co.kr/service/rest/FlightStatusAPLList"
@@ -56,7 +63,9 @@ class KacClient:
         max_rps: float = 5.0,
         rate_limiter: AsyncTokenBucket | None = None,
         max_retry_after: float = DEFAULT_MAX_RETRY_AFTER,
+        schema_drift: SchemaDriftMode = "raise",
     ) -> None:
+        self._schema_drift = validate_schema_drift_mode(schema_drift)
         self._http = HttpClient(
             service_key,
             session=session,
@@ -75,6 +84,12 @@ class KacClient:
 
     async def aclose(self) -> None:
         await self._http.aclose()
+
+    def _checked(
+        self, rows: list[dict[str, Any]], spec: SourceFields,
+    ) -> list[dict[str, Any]]:
+        check_schema_drift(rows, spec, self._schema_drift)
+        return rows
 
     async def departures(
         self,
@@ -106,7 +121,7 @@ class KacClient:
         data = await self._http.get_xml(f"{STATUS_BASE}/depart", params)
         return [
             _build_flight(row, airport_code=code, direction=Direction.DEPARTURE)
-            for row in _flight_list_rows(data, page_no)
+            for row in self._checked(_flight_list_rows(data, page_no), fields.KAC_FLIGHT)
         ]
 
     async def arrivals(
@@ -139,7 +154,7 @@ class KacClient:
         data = await self._http.get_xml(f"{STATUS_BASE}/arrival", params)
         return [
             _build_flight(row, airport_code=code, direction=Direction.ARRIVAL)
-            for row in _flight_list_rows(data, page_no)
+            for row in self._checked(_flight_list_rows(data, page_no), fields.KAC_FLIGHT)
         ]
 
     async def flight_status(
@@ -183,6 +198,7 @@ class KacClient:
                 })
                 calls += 1
                 rows, total, size = _flight_page_rows(data, page_no)
+                self._checked(rows, fields.KAC_FLIGHT)
                 if expected_total is not None and (
                     total != expected_total or size != expected_size
                 ):
@@ -241,14 +257,15 @@ class KacClient:
         data = await self._http.get_xml(f"{AIRCRAFT_BASE}/getFlightStatusAPLList", params)
         return [
             _build_aircraft_assignment(row, requested_airport_code=code)
-            for row in extract_items(data)
+            for row in self._checked(extract_items(data), fields.KAC_AIRCRAFT)
         ]
 
     async def parking_fees(self, *, airport_code: str | None = None) -> list[ParkingFee]:
         code = ensure_kac_airport(airport_code) if airport_code else None
         params = {"schAirportCode": code}
         data = await self._http.get_xml(f"{PARKING_FEE_BASE}/parkingfee", params)
-        return [_build_parking_fee(row, requested_airport_code=code) for row in extract_items(data)]
+        rows = self._checked(extract_items(data), fields.KAC_PARKING_FEE)
+        return [_build_parking_fee(row, requested_airport_code=code) for row in rows]
 
     async def flight_schedules(
         self,
@@ -284,7 +301,7 @@ class KacClient:
         data = await self._http.get_xml(f"{FLIGHT_SCHEDULE_BASE}/{operation}", params)
         return [
             _build_flight_schedule(row, direction=direction_value, international=international)
-            for row in extract_items(data)
+            for row in self._checked(extract_items(data), fields.KAC_FLIGHT_SCHEDULE)
         ]
 
     async def parking_status(
@@ -303,7 +320,7 @@ class KacClient:
         data = await self._http.get_xml(PARKING_REALTIME_URL, params)
         return [
             _build_parking_status(row, requested_airport_code=code)
-            for row in extract_items(data)
+            for row in self._checked(extract_items(data), fields.KAC_PARKING_STATUS)
         ]
 
     async def airport_facilities(
@@ -318,7 +335,7 @@ class KacClient:
         data = await self._http.get_xml(f"{AIRPORT_FACILITIES_BASE}/getAirportFacilities", params)
         return [
             _build_airport_facility(row, requested_airport_code=code)
-            for row in extract_items(data)
+            for row in self._checked(extract_items(data), fields.KAC_FACILITY)
         ]
 
     async def airport_buses(
@@ -333,7 +350,7 @@ class KacClient:
         data = await self._http.get_xml(f"{AIRPORT_BUS_BASE}/businfo", params)
         return [
             _build_bus_route(row, provider=Provider.KAC, airport_code=code)
-            for row in extract_items(data)
+            for row in self._checked(extract_items(data), fields.KAC_BUS)
         ]
 
     async def jeju_taxi_wait(
@@ -346,7 +363,7 @@ class KacClient:
         data = await self._http.get_xml(f"{JEJU_TAXI_WAIT_BASE}/getJejuTaxiWaitInfo", params)
         return [
             _build_taxi_status(row, provider=Provider.KAC, airport_code="CJU")
-            for row in extract_items(data)
+            for row in self._checked(extract_items(data), fields.KAC_JEJU_TAXI)
         ]
 
     async def parking_raw_set(

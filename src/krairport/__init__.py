@@ -31,6 +31,8 @@ from krairport.exceptions import (
     KrairportParseError,
     KrairportRateLimitError,
     KrairportRequestError,
+    KrairportSchemaDriftError,
+    KrairportSchemaDriftWarning,
     KrairportServerError,
     UnsupportedAirportError,
 )
@@ -106,6 +108,8 @@ __all__ = [
     "KrairportParseError",
     "KrairportRateLimitError",
     "KrairportRequestError",
+    "KrairportSchemaDriftError",
+    "KrairportSchemaDriftWarning",
     "KrairportServerError",
     "ParkingAreaStatus",
     "ParkingRawSet",

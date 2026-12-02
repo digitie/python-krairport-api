@@ -98,9 +98,9 @@ async def test_parking_status_converts_counts() -> None:
     payload = _json_response(
         {
             "terminal": "T1",
-            "parking": "단기주차장 지하1층",
-            "parkingIstay": "1234",
-            "parkingFullSpace": "2000",
+            "floor": "단기주차장 지하1층",
+            "parking": "1234",
+            "parkingarea": "2000",
             "datetm": "202604301230",
         }
     )
@@ -115,6 +115,7 @@ async def test_parking_status_converts_counts() -> None:
     assert rows[0].airport_code == "ICN"
     assert rows[0].occupied == 1234
     assert rows[0].capacity == 2000
+    assert rows[0].parking_area == "단기주차장 지하1층"
     assert rows[0].updated_at is not None
 
 

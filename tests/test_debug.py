@@ -26,7 +26,7 @@ async def test_debug_departures_returns_fixture_ready_run(load_fixture) -> None:
     assert run.function == "departures"
     assert run.error is None
     assert run.request["params"]["airport_code"] == "GMP"
-    assert run.response["body"][0]["flightId"] == "KE1201"
+    assert run.response["body"][0]["flightid"] == "KE1201"
 
     dumped = jsonable(run)
     assert dumped["processed"][0]["provider"] == "kac"

@@ -16,7 +16,11 @@ async def _read(fields: dict[str, str]) -> ParkingFee:
         "<response><header><resultCode>00</resultCode></header><body><items><item>"
         f"{item}</item></items></body></response>"
     )
-    client = KacClient("OFFLINE_KEY", session=FakeSession([FakeResponse(text=xml)]), retries=0)
+    # 값 변환 시험이라 일부 키만 싣는다. 형식 변경 감지는 tests/test_schema_drift.py가 본다.
+    client = KacClient(
+        "OFFLINE_KEY", session=FakeSession([FakeResponse(text=xml)]), retries=0,
+        schema_drift="warn",
+    )
     return (await client.parking_fees(airport_code="GMP"))[0]
 
 

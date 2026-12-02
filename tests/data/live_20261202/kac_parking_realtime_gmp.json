@@ -1,0 +1,57 @@
+[
+  {
+    "parkingGetdate": "2026-12-02",
+    "parkingGettime": "20:08:02",
+    "parkingFullSpace": "2279",
+    "aprKor": "김포국제공항",
+    "aprEng": "GIMPO INTERNATIONAL AIRPORT",
+    "parkingAirportCodeName": "국내선 제1주차장",
+    "parkingIincnt": "1822",
+    "parkingIoutcnt": "1274",
+    "parkingIstay": "1916"
+  },
+  {
+    "parkingGetdate": "2026-12-02",
+    "parkingGettime": "20:08:02",
+    "parkingFullSpace": "1733",
+    "aprKor": "김포국제공항",
+    "aprEng": "GIMPO INTERNATIONAL AIRPORT",
+    "parkingAirportCodeName": "국내선 제2주차장",
+    "parkingIincnt": "825",
+    "parkingIoutcnt": "622",
+    "parkingIstay": "935"
+  },
+  {
+    "parkingGetdate": "2026-12-02",
+    "parkingGettime": "20:08:02",
+    "parkingFullSpace": "567",
+    "aprKor": "김포국제공항",
+    "aprEng": "GIMPO INTERNATIONAL AIRPORT",
+    "parkingAirportCodeName": "국제선 주차빌딩",
+    "parkingIincnt": "718",
+    "parkingIoutcnt": "583",
+    "parkingIstay": "456"
+  },
+  {
+    "parkingGetdate": "2026-12-02",
+    "parkingGettime": "20:08:02",
+    "parkingFullSpace": "599",
+    "aprKor": "김포국제공항",
+    "aprEng": "GIMPO INTERNATIONAL AIRPORT",
+    "parkingAirportCodeName": "국제선 지하",
+    "parkingIincnt": "476",
+    "parkingIoutcnt": "355",
+    "parkingIstay": "517"
+  },
+  {
+    "parkingGetdate": "2026-12-02",
+    "parkingGettime": "20:08:02",
+    "parkingFullSpace": "737",
+    "aprKor": "김포국제공항",
+    "aprEng": "GIMPO INTERNATIONAL AIRPORT",
+    "parkingAirportCodeName": "화물청사",
+    "parkingIincnt": "3275",
+    "parkingIoutcnt": "3131",
+    "parkingIstay": "221"
+  }
+]

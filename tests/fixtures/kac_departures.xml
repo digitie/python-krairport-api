@@ -9,30 +9,42 @@
       <item>
         <airline>대한항공</airline>
         <arrAirport>제주</arrAirport>
-        <arrAirportCode>CJU</arrAirportCode>
-        <depAirport>김포</depAirport>
-        <depAirportCode>GMP</depAirportCode>
+        <arrAirportEng>JEJU</arrAirportEng>
         <codeshare>N</codeshare>
-        <flightId>KE1201</flightId>
-        <scheduleDateTime>202604300600</scheduleDateTime>
-        <estimatedDateTime>202604300610</estimatedDateTime>
+        <depAirport>서울/김포</depAirport>
+        <depAirportEng>GIMPO</depAirportEng>
+        <estimateddatetime>202604300610</estimateddatetime>
+        <fid>0000000000000013000001</fid>
+        <flightid>KE1201</flightid>
+        <io>O</io>
+        <line>국내</line>
+        <masterflightid></masterflightid>
         <rmkKor>출발</rmkKor>
-        <rmkEng>Departed</rmkEng>
-        <gate>12</gate>
+        <scheduledatetime>202604300600</scheduledatetime>
+        <searchday>20260430</searchday>
+        <arrvAirportCode>CJU</arrvAirportCode>
+        <depAirportCode>GMP</depAirportCode>
+        <fgenTime>20260430235907</fgenTime>
       </item>
       <item>
         <airline>제주항공</airline>
         <arrAirport>제주</arrAirport>
-        <arrAirportCode>CJU</arrAirportCode>
-        <depAirport>김포</depAirport>
-        <depAirportCode>GMP</depAirportCode>
+        <arrAirportEng>JEJU</arrAirportEng>
         <codeshare>Y</codeshare>
-        <flightId>7C1101</flightId>
-        <scheduleDateTime>202604300630</scheduleDateTime>
-        <estimatedDateTime>202604300640</estimatedDateTime>
+        <depAirport>서울/김포</depAirport>
+        <depAirportEng>GIMPO</depAirportEng>
+        <estimateddatetime>202604300640</estimateddatetime>
+        <fid>0000000000000013000002</fid>
+        <flightid>7C1101</flightid>
+        <io>O</io>
+        <line>국내</line>
+        <masterflightid>KE1101</masterflightid>
         <rmkKor>탑승중</rmkKor>
-        <rmkEng>Boarding</rmkEng>
-        <gate>14</gate>
+        <scheduledatetime>202604300630</scheduledatetime>
+        <searchday>20260430</searchday>
+        <arrvAirportCode>CJU</arrvAirportCode>
+        <depAirportCode>GMP</depAirportCode>
+        <fgenTime>20260430235907</fgenTime>
       </item>
     </items>
     <pageNo>1</pageNo>

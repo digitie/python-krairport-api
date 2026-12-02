@@ -12,8 +12,8 @@ def test_extracts_repeated_xml_items(load_fixture) -> None:  # type: ignore[no-u
     rows = extract_items(data)
 
     assert len(rows) == 2
-    assert rows[0]["flightId"] == "KE1201"
-    assert rows[1]["flightId"] == "7C1101"
+    assert rows[0]["flightid"] == "KE1201"
+    assert rows[1]["flightid"] == "7C1101"
 
 
 def test_extracts_single_xml_item_as_list(load_fixture) -> None:  # type: ignore[no-untyped-def]
@@ -22,7 +22,7 @@ def test_extracts_single_xml_item_as_list(load_fixture) -> None:  # type: ignore
     rows = extract_items(data)
 
     assert len(rows) == 1
-    assert rows[0]["flightId"] == "OZ8801"
+    assert rows[0]["flightid"] == "OZ8801"
 
 
 def test_xml_error_paths() -> None:

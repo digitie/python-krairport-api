@@ -14,6 +14,12 @@ from krairport._convert import (
     to_float_or_none,
     to_int_or_none,
 )
+from krairport._drift import (
+    SchemaDriftMode,
+    SourceFields,
+    check_schema_drift,
+    validate_schema_drift_mode,
+)
 from krairport._http import DEFAULT_MAX_RETRY_AFTER, HttpClient, SessionLike
 from krairport._parking_pages import collect_parking_pages
 from krairport._ratelimit import AsyncTokenBucket
@@ -35,6 +41,7 @@ from krairport.models import (
     TaxiStatus,
     WorldWeather,
 )
+from krairport.providers import _source_fields as fields
 
 DETAILED_FLIGHTS_BASE = "https://apis.data.go.kr/B551177/StatusOfPassengerFlightsDeOdp"
 TODAY_FLIGHTS_BASE = "https://apis.data.go.kr/B551177/StatusOfPassengerFlightsOdp"
@@ -65,7 +72,9 @@ class IiacClient:
         max_rps: float = 5.0,
         rate_limiter: AsyncTokenBucket | None = None,
         max_retry_after: float = DEFAULT_MAX_RETRY_AFTER,
+        schema_drift: SchemaDriftMode = "raise",
     ) -> None:
+        self._schema_drift = validate_schema_drift_mode(schema_drift)
         self._http = HttpClient(
             service_key,
             session=session,
@@ -84,6 +93,11 @@ class IiacClient:
 
     async def aclose(self) -> None:
         await self._http.aclose()
+
+    def _rows(self, data: Mapping[str, Any], spec: SourceFields) -> list[dict[str, Any]]:
+        rows = _extract_items(data)
+        check_schema_drift(rows, spec, self._schema_drift)
+        return rows
 
     async def departures(
         self,
@@ -120,7 +134,8 @@ class IiacClient:
             "numOfRows": num_of_rows,
         }
         data = await self._http.get_json(f"{base}/{operation}", params)
-        return [_build_flight(row, direction=Direction.DEPARTURE) for row in _extract_items(data)]
+        rows = self._rows(data, fields.IIAC_FLIGHT)
+        return [_build_flight(row, direction=Direction.DEPARTURE) for row in rows]
 
     async def arrivals(
         self,
@@ -157,7 +172,8 @@ class IiacClient:
             "numOfRows": num_of_rows,
         }
         data = await self._http.get_json(f"{base}/{operation}", params)
-        return [_build_flight(row, direction=Direction.ARRIVAL) for row in _extract_items(data)]
+        rows = self._rows(data, fields.IIAC_FLIGHT)
+        return [_build_flight(row, direction=Direction.ARRIVAL) for row in rows]
 
     async def parking_status(
         self,
@@ -169,7 +185,8 @@ class IiacClient:
         ensure_iiac_airport(airport_code)
         params = {"type": "json", "pageNo": page_no, "numOfRows": num_of_rows}
         data = await self._http.get_json(f"{PARKING_BASE}/getTrackingParking", params)
-        return [_build_parking_status(row) for row in _extract_items(data)]
+        rows = self._rows(data, fields.IIAC_PARKING_STATUS)
+        return [_build_parking_status(row) for row in rows]
 
     async def arrival_congestion(
         self,
@@ -191,7 +208,7 @@ class IiacClient:
         data = await self._http.get_json(f"{ARRIVAL_CONGESTION_BASE}/getArrivalsCongestion", params)
         return [
             _build_arrival_congestion(row, terminal_hint=terminal)
-            for row in _extract_items(data)
+            for row in self._rows(data, fields.IIAC_ARRIVAL_CONGESTION)
         ]
 
     async def passenger_forecast(
@@ -213,7 +230,8 @@ class IiacClient:
             f"{PASSENGER_FORECAST_BASE}/getfPassengerNoticeIKR",
             params,
         )
-        return [_build_passenger_forecast(row) for row in _extract_items(data)]
+        rows = self._rows(data, fields.IIAC_PASSENGER_FORECAST)
+        return [_build_passenger_forecast(row) for row in rows]
 
     async def taxi_status(
         self,
@@ -231,7 +249,8 @@ class IiacClient:
             "numOfRows": num_of_rows,
         }
         data = await self._http.get_json(f"{TAXI_BASE}/getTaxiStatus", params)
-        return [_build_taxi_status(row, terminal_hint=terminal) for row in _extract_items(data)]
+        rows = self._rows(data, fields.IIAC_TAXI)
+        return [_build_taxi_status(row, terminal_hint=terminal) for row in rows]
 
     async def bus_routes(
         self,
@@ -244,7 +263,7 @@ class IiacClient:
         ensure_iiac_airport(airport_code)
         params = {"type": "json", "area": area, "pageNo": page_no, "numOfRows": num_of_rows}
         data = await self._http.get_json(f"{BUS_BASE}/getBusInfo", params)
-        return [_build_bus_route(row) for row in _extract_items(data)]
+        return [_build_bus_route(row) for row in self._rows(data, fields.IIAC_BUS)]
 
     async def world_weather(
         self,
@@ -280,7 +299,7 @@ class IiacClient:
         data = await self._http.get_json(f"{WEATHER_BASE}/{operation}", params)
         return [
             _build_world_weather(row, direction=direction_value)
-            for row in _extract_items(data)
+            for row in self._rows(data, fields.IIAC_WORLD_WEATHER)
         ]
 
     async def flight_schedules(
@@ -313,7 +332,7 @@ class IiacClient:
         data = await self._http.get_json(f"{PAX_SCHEDULE_BASE}/{operation}", params)
         return [
             _build_flight_schedule(row, direction=direction_value)
-            for row in _extract_items(data)
+            for row in self._rows(data, fields.IIAC_FLIGHT_SCHEDULE)
         ]
 
     async def service_destinations(
@@ -332,7 +351,8 @@ class IiacClient:
             "numOfRows": num_of_rows,
         }
         data = await self._http.get_json(f"{DESTINATION_BASE}/getServiceDestinationInfo", params)
-        return [_build_service_destination(row) for row in _extract_items(data)]
+        rows = self._rows(data, fields.IIAC_SERVICE_DESTINATION)
+        return [_build_service_destination(row) for row in rows]
 
     async def facilities(
         self,
@@ -350,7 +370,7 @@ class IiacClient:
             "numOfRows": num_of_rows,
         }
         data = await self._http.get_json(f"{FACILITY_BASE}/getFacilityKR", params)
-        return [_build_facility(row) for row in _extract_items(data)]
+        return [_build_facility(row) for row in self._rows(data, fields.IIAC_FACILITY)]
 
     async def parking_raw_set(
         self, *, page_size: int = 100, max_pages: int = 10,
@@ -449,11 +469,14 @@ def _build_parking_status(row: Mapping[str, Any]) -> ParkingAreaStatus:
         return ParkingAreaStatus(
             airport_code="ICN",
             terminal=strip_or_none(first_value(row, "terminal", "terminalid", "terno")),
-            parking_area=str(
-                first_value(row, "parking", "parkingArea", "floor", "parkingName") or ""
+            # 실응답(2026-11-13·2026-12-02): floor=주차장 이름, parking=점유, parkingarea=면수.
+            parking_area=str(first_value(row, "floor", "parkingArea", "parkingName") or ""),
+            occupied=to_int_or_none(
+                first_value(row, "parking", "parkingIstay", "occupied", "parkingCount")
             ),
-            occupied=to_int_or_none(first_value(row, "parkingIstay", "occupied", "parkingCount")),
-            capacity=to_int_or_none(first_value(row, "parkingFullSpace", "capacity", "totalCount")),
+            capacity=to_int_or_none(
+                first_value(row, "parkingarea", "parkingFullSpace", "capacity", "totalCount")
+            ),
             updated_at=parse_kst_datetime(first_value(row, "datetm", "updatedAt", "sysGetdate")),
             raw=dict(row),
         )

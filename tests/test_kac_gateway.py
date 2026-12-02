@@ -28,6 +28,9 @@ def _page(
                 "items": {
                     "item": {
                         "flightid": flight,
+                        "airline": "대한항공",
+                        "rmkKor": "출발",
+                        "codeshare": "N",
                         "fid": "000123" + flight,
                         "scheduledatetime": "202609290930",
                         "estimateddatetime": "202609290945",

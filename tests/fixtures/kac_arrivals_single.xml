@@ -8,17 +8,23 @@
     <items>
       <item>
         <airline>아시아나항공</airline>
-        <arrAirport>김포</arrAirport>
+        <arrAirport>서울/김포</arrAirport>
         <arrAirportCode>GMP</arrAirportCode>
-        <depAirport>부산</depAirport>
-        <depAirportCode>PUS</depAirportCode>
+        <arrAirportEng>GIMPO</arrAirportEng>
         <codeshare>N</codeshare>
-        <flightId>OZ8801</flightId>
-        <scheduleDateTime>202604300800</scheduleDateTime>
-        <estimatedDateTime>202604300755</estimatedDateTime>
+        <depAirport>부산/김해</depAirport>
+        <depAirportCode>PUS</depAirportCode>
+        <depAirportEng>GIMHAE</depAirportEng>
+        <estimateddatetime>202604300755</estimateddatetime>
+        <fid>0000000000000013000003</fid>
+        <flightid>OZ8801</flightid>
+        <io>I</io>
+        <line>국내</line>
+        <masterflightid></masterflightid>
         <rmkKor>도착</rmkKor>
-        <rmkEng>Arrived</rmkEng>
-        <gate>3</gate>
+        <scheduledatetime>202604300800</scheduledatetime>
+        <searchday>20260430</searchday>
+        <fgenTime>20260430235907</fgenTime>
       </item>
     </items>
   </body>
