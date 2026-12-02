@@ -34,6 +34,7 @@ from krairport.exceptions import (
     KrairportSchemaDriftError,
     KrairportSchemaDriftWarning,
     KrairportServerError,
+    KrairportUnknownAirportError,
     UnsupportedAirportError,
 )
 from krairport.geo import Coordinate, to_decimal_degrees, to_decimal_degrees_or_none
@@ -127,6 +128,7 @@ __all__ = [
     "KrairportSchemaDriftError",
     "KrairportSchemaDriftWarning",
     "KrairportServerError",
+    "KrairportUnknownAirportError",
     "ParkingAreaStatus",
     "ParkingRawSet",
     "ParkingSnapshotValues",

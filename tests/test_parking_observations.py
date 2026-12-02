@@ -124,6 +124,17 @@ def test_lot_identity_is_strict_without_fallback_names(provider, raw, match):
         parse_parking_lot(raw, provider=provider)
 
 
+def test_unknown_airport_is_a_distinct_parse_error_for_range_filtering():
+    from krairport import KrairportUnknownAirportError
+
+    with pytest.raises(KrairportUnknownAirportError):
+        parse_parking_lot({**KAC, "aprKor": "포항공항"}, provider="kac")
+    # 공항 이름 키가 없으면(형식 변경) 미지 공항이 아니다 — 범위 필터가 건너뛰면 안 된다.
+    with pytest.raises(KrairportParseError) as missing:
+        parse_parking_lot({k: v for k, v in KAC.items() if k != "aprKor"}, provider="kac")
+    assert not isinstance(missing.value, KrairportUnknownAirportError)
+
+
 def test_missing_english_name_is_allowed_and_whitespace_is_normalized():
     lot = parse_parking_lot(
         {k: v for k, v in KAC.items() if k != "aprEng"}

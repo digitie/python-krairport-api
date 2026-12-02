@@ -11,7 +11,11 @@ from typing import Any
 
 from krairport._time import parse_kst_datetime
 from krairport.enums import Provider, normalize_provider
-from krairport.exceptions import KrairportParseError, KrairportSchemaDriftWarning
+from krairport.exceptions import (
+    KrairportParseError,
+    KrairportSchemaDriftWarning,
+    KrairportUnknownAirportError,
+)
 from krairport.models import (
     IiacParkingFee,
     ParkingFee,
@@ -137,7 +141,7 @@ def _kac_airport(raw: Mapping[str, Any]) -> tuple[str, str, str | None]:
         if meta.provider is Provider.KAC and meta.name_korean == name_korean
     ]
     if len(matches) != 1:
-        raise KrairportParseError("parking KAC airport name is not a known KAC airport")
+        raise KrairportUnknownAirportError("parking KAC airport name is not a known KAC airport")
     code = matches[0]
     if name_english is not None and name_english.upper() != AIRPORTS[code].name_english.upper():
         raise KrairportParseError("parking KAC airport korean and english names disagree")
