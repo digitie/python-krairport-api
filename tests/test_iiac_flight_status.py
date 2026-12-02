@@ -316,8 +316,18 @@ async def test_single_item_object_is_accepted() -> None:
 async def test_gateway_limits_and_failures_keep_their_error_classes() -> None:
     limited = FakeResponse(json_data={"response": {"header": {
         "resultCode": "22", "resultMsg": "LIMITED NUMBER OF SERVICE REQUESTS EXCEEDS ERROR."}}})
-    with pytest.raises(KrairportRateLimitError):
+    with pytest.raises(KrairportRateLimitError) as daily:
         await _status(FakeSession([limited]))
+    assert daily.value.provider_code == "22"
+    per_second = FakeResponse(json_data={"OpenAPI_ServiceResponse": {"cmmMsgHeader": {
+        "returnReasonCode": "23",
+        "returnAuthMsg": "LIMITED_NUMBER_OF_SERVICE_REQUESTS_PER_SECOND_EXCEEDS_ERROR"}}})
+    with pytest.raises(KrairportRateLimitError) as caught:
+        await _status(FakeSession([per_second]))
+    assert caught.value.provider_code == "23"
+    with pytest.raises(KrairportRateLimitError) as http:
+        await _status(FakeSession([FakeResponse(status_code=429, text="slow down")]))
+    assert http.value.provider_code is None
     failed = FakeResponse(status_code=503, text="unavailable")
     with pytest.raises(KrairportServerError):
         await _status(FakeSession([failed]))

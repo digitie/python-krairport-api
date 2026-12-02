@@ -43,6 +43,8 @@
 - 2026-12-02 인천 실제 응답의 부분 집합을 회귀 fixture로 추가했다(`docs/iiac-flight-status.md`).
 - 형식 변경 감지(#17)에 연결했다: 새 검증 표 `IIAC_FLIGHT_STATUS`(실응답 2,345행으로 확인한 11개 키)로 페이지마다
   검사하고, 키가 페이지 전체에서 사라지면 행 이탈이 아니라 `KrairportSchemaDriftError`다.
+- `KrairportRateLimitError.provider_code`: 공공데이터 GW `22`(일일 호출량)와 `23`(초당 제한)을 구별한다.
+  HTTP 429처럼 코드가 없으면 `None`. GW 23의 메시지를 "초당 호출 제한"으로 바로잡았다.
 
 ## 미배포 — KAC 운항 GW
 
