@@ -78,9 +78,9 @@ async def test_unified_client_routes_iiac_parking_status() -> None:
     payload = _json_response(
         {
             "terminal": "T2",
-            "parking": "장기주차장",
-            "parkingIstay": "10",
-            "parkingFullSpace": "100",
+            "floor": "장기주차장",
+            "parking": "10",
+            "parkingarea": "100",
             "datetm": "202604301200",
         }
     )
@@ -187,7 +187,7 @@ async def test_unified_client_raw_items(load_fixture) -> None:  # type: ignore[n
         retries=0,
     )
 
-    assert (await client.kac_raw_items("StatusOfFlights", "getArrFlightStatusList"))[0]["flightId"]
+    assert (await client.kac_raw_items("StatusOfFlights", "getArrFlightStatusList"))[0]["flightid"]
     assert (await client.iiac_raw_items("ShtbusInfo", "getShtbusInfo"))[0]["foo"] == "bar"
 
 
@@ -274,8 +274,8 @@ async def test_async_unified_client_routes_many_methods(load_fixture) -> None:  
             ),
             FakeResponse(json_data=_json_response(
                 {
-                    "terminal": "T1", "parking": "P1", "parkingIstay": "1",
-                    "parkingFullSpace": "2", "datetm": "202604301200",
+                    "terminal": "T1", "floor": "P1", "parking": "1",
+                    "parkingarea": "2", "datetm": "202604301200",
                 }
             )),
             FakeResponse(json_data=_json_response({"terno": "T1", "entrygate": "A", "kor": "1"})),
@@ -320,7 +320,7 @@ async def test_async_unified_client_routes_many_methods(load_fixture) -> None:  
     assert (await client.airport_facilities(airport_code="GMP"))[0].name == "Info"
     assert (await client.bus_routes(airport_code="GMP"))[0].bus_number == "6000"
     assert (await client.taxi_status(airport_code="CJU"))[0].seoul_count == 2
-    assert (await client.kac_raw_items("StatusOfFlights", "getArrFlightStatusList"))[0]["flightId"]
+    assert (await client.kac_raw_items("StatusOfFlights", "getArrFlightStatusList"))[0]["flightid"]
     assert (await client.iiac_raw_items("ShtbusInfo", "getShtbusInfo"))[0]["foo"] == "bar"
 
     async with client:

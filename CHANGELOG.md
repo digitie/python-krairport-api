@@ -1,11 +1,12 @@
 ## 미배포 — 원천 형식 변경 감지
 
 - 모델 메서드가 응답(페이지)마다 operation별 "모델 필드 → 원천 키" 표를 확인해, 필드의 원천 키가 모든 행에서
-  사라지면 `KrairportSchemaDriftError`(`KrairportParseError` 하위)를 낸다. 값 비어 있음·희소 필드·새 키 추가는
-  실패가 아니다. 생성자 인자 `schema_drift="raise"|"warn"`(기본 raise). 원시 행 API는 검사하지 않는다.
-- 2026-12-02 실응답 표본을 `tests/data/live_20261202/`에 두었다. IIAC `getTrackingParking` 실응답 키는
-  `parkingarea`·`parking`이라 `parking_status`의 `occupied`·`capacity` alias와 어긋나 있다 — 이제 조용히 None 대신
-  형식 변경 예외가 난다(파서 정정은 별도).
+  사라지면 `krairport` logger WARNING을 남기고 `KrairportSchemaDriftError`(`KrairportParseError` 하위)를 낸다.
+  실응답으로 확인하지 못한 필드(`[미검증]`)만 사라지면 `KrairportSchemaDriftWarning` 경고만 낸다.
+  생성자 인자 `schema_drift="raise"|"warn"`(기본 raise, 하위 클라이언트를 주입해도 값 검사).
+- IIAC `parking_status`가 실응답 키(`floor`=이름, `parking`=점유, `parkingarea`=면수)를 읽도록 고쳤다. 전에는
+  `occupied`·`capacity`가 늘 None이었고 `parking_area`에 점유 대수가 들어갔다.
+- 2026-12-02 실응답 표본을 `tests/data/live_20261202/`에 두고, 옛 손수 만든 KAC 출도착 fixture를 실응답 형태로 바꿨다.
 
 ## 미배포 — KAC 주차요금 필드 정합성
 

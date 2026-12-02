@@ -385,13 +385,27 @@ KrairportError
 ### 형식 변경 감지
 
 공급자가 필드 이름을 바꾸면 예전 이름만 읽는 파서는 오류 없이 `None`을 채운다. 이를 막으려고
-모델 메서드(`departures`·`parking_status`·`parking_fees` 등)는 응답 행이 1개 이상일 때 operation별
-"모델 필드 → 원천 키" 표(`krairport/providers/_source_fields.py`)를 확인한다. 어떤 필드의 원천 키가
-**모든 행에서 없으면** `KrairportSchemaDriftError`를 낸다. 키가 있고 값이 빈 것, 일부 행에만 없는 것은
-정상 결측이다. 예외의 `endpoint`·`missing_fields`(필드 → 원천 키)·`unexpected_keys`(처음 보는 키, 최대 10개)로
-무엇이 바뀌었는지 알 수 있고 값은 담지 않는다. 새 키가 추가된 것만으로는 실패하지 않는다.
-기본은 실패이며, 소비자가 꼭 필요하면 `KrairportClient(..., schema_drift="warn")`(또는 `KacClient`·`IiacClient`)로
-`krairport` 로거 경고로 낮출 수 있다. `raw_items`·`parking_raw_set` 같은 원시 행 API는 검사하지 않는다.
+모델 메서드는 응답 행이 1개 이상일 때 operation별 "모델 필드 → 원천 키" 표
+(`krairport/providers/_source_fields.py`)를 확인한다. 어떤 필드의 원천 키가 **모든 행에서 없으면**
+형식 변경이다. 키가 있고 값이 빈 것, 일부 행에만 없는 것, 새 키가 추가된 것은 정상이다.
+
+- 형식 변경을 찾으면 항상 `krairport` logger에 WARNING을 남긴다(키 이름만, 값 없음).
+- 실응답으로 확인한 필드가 사라지면 `KrairportSchemaDriftError`(`KrairportParseError` 하위)를 낸다.
+  속성: `endpoint`·`missing_fields`(필드 → 원천 키)·`unexpected_keys`(처음 보는 키, 최대 10개)·`unverified_fields`.
+- 실응답으로 확인하지 못한 필드(`[미검증]`)만 사라지면 모드와 무관하게 `KrairportSchemaDriftWarning` 경고만 낸다.
+- `KrairportClient(..., schema_drift="warn")`(또는 `KacClient`·`IiacClient`)로 예외를 경고로 낮출 수 있다(기본 `"raise"`).
+- `raw_items`·`parking_raw_set` 같은 원시 행 API는 검사하지 않는다.
+
+현재 범위(표 18개, 모델 메서드 전부):
+
+- 실응답으로 검증(예외): KAC 출도착 GW 13필드(`fid`는 대체 경로가 있어 경고만), KAC 주차 GW 4필드,
+  IIAC 주차 4필드, KAC 주차요금의 `parking_name`.
+- 미검증(경고만): KAC 주차요금 금액 6필드. 그리고 실응답을 뜨지 못한 14개 표(KAC 항공기·스케줄·시설·버스·
+  제주 택시, IIAC 출도착·입국장 혼잡·승객 예고·택시·버스·세계날씨·스케줄·취항지·시설)는 식별 필드 1~2개만 본다.
+- IIAC 출도착의 상태 문구는 검사하지 않는다. 실제 키가 `remark`로 보이는데 파서는 `remarkKor`·`rmkKor`·`statusKor`만
+  읽는다(파서 정정은 별도).
+
+미검증 표를 검증으로 올리는 절차는 `krairport/_drift.py` 문서에 있다.
 
 ---
 

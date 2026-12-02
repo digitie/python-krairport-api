@@ -469,11 +469,14 @@ def _build_parking_status(row: Mapping[str, Any]) -> ParkingAreaStatus:
         return ParkingAreaStatus(
             airport_code="ICN",
             terminal=strip_or_none(first_value(row, "terminal", "terminalid", "terno")),
-            parking_area=str(
-                first_value(row, "parking", "parkingArea", "floor", "parkingName") or ""
+            # 실응답(2026-11-13·2026-12-02): floor=주차장 이름, parking=점유, parkingarea=면수.
+            parking_area=str(first_value(row, "floor", "parkingArea", "parkingName") or ""),
+            occupied=to_int_or_none(
+                first_value(row, "parking", "parkingIstay", "occupied", "parkingCount")
             ),
-            occupied=to_int_or_none(first_value(row, "parkingIstay", "occupied", "parkingCount")),
-            capacity=to_int_or_none(first_value(row, "parkingFullSpace", "capacity", "totalCount")),
+            capacity=to_int_or_none(
+                first_value(row, "parkingarea", "parkingFullSpace", "capacity", "totalCount")
+            ),
             updated_at=parse_kst_datetime(first_value(row, "datetm", "updatedAt", "sysGetdate")),
             raw=dict(row),
         )
