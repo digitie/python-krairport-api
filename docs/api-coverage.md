@@ -29,6 +29,8 @@ KAC 주차 현황은 2026-11-13 공식 15158681의 embedded Swagger `/info` 계�
 | `departures()` | KAC | `B551178/flight-status/depart` (GW, live 성공 미확인) |
 | `arrivals()` | KAC | `B551178/flight-status/arrival` (GW, live 성공 미확인) |
 | `client.kac.flight_status()` | KAC | 두 방향의 페이지 정합성 검증·호출 상한 |
+| `client.iiac.flight_status()` | IIAC | `StatusOfPassengerFlightsDeOdp` 두 방향 하루 전체, 페이지·공동운항 관계 검증 |
+| `flight_status()` | KAC 또는 IIAC | 공항 코드로 위 둘 중 하나를 고른다 |
 | `departures()` | IIAC | `StatusOfPassengerFlightsOdp/getPassengerDeparturesOdp`, `StatusOfPassengerFlightsDeOdp/getPassengerDeparturesDeOdp` |
 | `arrivals()` | IIAC | `StatusOfPassengerFlightsOdp/getPassengerArrivalsOdp`, `StatusOfPassengerFlightsDeOdp/getPassengerArrivalsDeOdp` |
 | `aircraft_assignments()` | KAC | `FlightStatusAPLList/getFlightStatusAPLList` |

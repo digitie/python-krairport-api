@@ -21,6 +21,13 @@ coverage 92.85%(기준 85%), 기존 로컬 QA 이미지의 network-none Docker �
 반복한 중간 결과는 합산하지 않는다. compileall·Ruff 0.16.5·mypy 1.19.1·SKILL 형식 검사도 통과했다.
 실제 API 조회는 이 SDK 작업에서 하지 않았으며 소비자의 운영 배포/정규 수집 성공과 구분한다.
 
+## IIAC 하루 출도착 회귀
+
+`tests/test_iiac_flight_status.py`는 2026-12-02 인천 실제 DeOdp 행의 부분 집합을 JSON 페이지로 재생한다.
+공동운항 역할·대표 운항편, 인천/상대 공항 코드·이름, KST 시각, null remark·airline, 페이지 끝까지 읽기,
+메타데이터 이탈·항목 수 부족·조회 중 변경·예산 소진·행 이탈 13종의 실패, 빈 날, 입력 검증을 확인한다.
+기본 실행은 외부 요청을 하지 않는다.
+
 ## KAC GW 회귀
 
 `tests/test_kac_gateway.py`는 실제 XML 파서를 거쳐 페이지 축소·메타데이터 누락·변경,

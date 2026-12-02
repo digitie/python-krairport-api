@@ -39,6 +39,7 @@ description: 한국공항공사(KAC)와 인천국제공항공사(IIAC) 공개 AP
 | `KrairportClient.arrivals()` | KAC | `flight-status/arrival` |
 | `KrairportClient.departures()` | IIAC | `getPassengerDeparturesDeOdp` 또는 `getPassengerDeparturesOdp` |
 | `KrairportClient.arrivals()` | IIAC | `getPassengerArrivalsDeOdp` 또는 `getPassengerArrivalsOdp` |
+| `KrairportClient.flight_status()` | KAC 또는 IIAC | KAC `flight-status` 전체 페이지, IIAC `getPassenger{Departures,Arrivals}DeOdp` 전체 페이지 |
 | `KrairportClient.aircraft_assignments()` | KAC | `getFlightStatusAPLList` |
 | `KrairportClient.parking_fees()` | KAC | `parkingfee` |
 | `KrairportClient.parking_status()` | KAC | `parking-realtime-status/info` (15158681 GW) |

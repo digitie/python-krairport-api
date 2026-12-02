@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
+from datetime import datetime
 from typing import Any
 
 from krairport._convert import (
@@ -55,6 +56,9 @@ PAX_SCHEDULE_BASE = "https://apis.data.go.kr/B551177/PaxFltSched"
 DESTINATION_BASE = "https://apis.data.go.kr/B551177/StatusOfSrvDestinations"
 FACILITY_BASE = "https://apis.data.go.kr/B551177/StatusOfFacility"
 _SAFE_PATH_PART = re.compile(r"^[A-Za-z0-9_]+$")
+_STATUS_LANGS = frozenset({"K", "E"})
+#: DeOdp `codeshare`는 행의 역할이다: Master = 운항편, Slave = 공동운항 판매편.
+_CODESHARE_ROLES = {"MASTER": False, "SLAVE": True}
 
 
 
@@ -174,6 +178,73 @@ class IiacClient:
         data = await self._http.get_json(f"{base}/{operation}", params)
         rows = self._rows(data, fields.IIAC_FLIGHT)
         return [_build_flight(row, direction=Direction.ARRIVAL) for row in rows]
+
+    async def flight_status(
+        self,
+        *,
+        searchday: str,
+        airport_code: str = "ICN",
+        num_of_rows: int = 1000,
+        max_pages: int = 20,
+        lang: str = "K",
+    ) -> list[Flight]:
+        """조회일(KST) 인천 여객편 출발·도착 전체를 끝까지 읽고, 불완전하면 실패한다.
+
+        `StatusOfPassengerFlightsDeOdp`를 0000~2400·변경시각 기준(`inqtimechcd=E`)으로 부른다.
+        max_pages는 출발·도착을 합한 논리 페이지 상한이다. HTTP 재시도는 별도다.
+        공동운항 판매편(`codeshare=Slave`)은 행 그대로 보존하고, 대표 운항편(`Master`)이 같은
+        방향·예정시각·상대 공항으로 응답 안에 있어야 한다. 병합은 소비자의 몫이다.
+        """
+        ensure_iiac_airport(airport_code)
+        if not re.fullmatch(r"[0-9]{8}", searchday):
+            raise ValueError("searchday는 YYYYMMDD 형식이어야 합니다.")
+        datetime.strptime(searchday, "%Y%m%d")
+        if type(num_of_rows) is not int or not 1 <= num_of_rows <= 1000:
+            raise ValueError("num_of_rows는 1~1000 정수여야 합니다.")
+        if type(max_pages) is not int or not 2 <= max_pages <= 100:
+            raise ValueError("max_pages는 2~100 정수여야 합니다.")
+        if lang not in _STATUS_LANGS:
+            raise ValueError("lang은 K 또는 E여야 합니다.")
+        flights: list[Flight] = []
+        calls = 0
+        for direction, operation in (
+            (Direction.DEPARTURE, "getPassengerDeparturesDeOdp"),
+            (Direction.ARRIVAL, "getPassengerArrivalsDeOdp"),
+        ):
+            page_no = 1
+            expected: tuple[int, int] | None = None
+            identities: set[tuple[str, ...]] = set()
+            direction_flights: list[Flight] = []
+            while True:
+                if calls >= max_pages:
+                    raise KrairportParseError("IIAC 출도착 페이지 예산 소진: 불완전한 결과")
+                data = await self._http.get_json(f"{DETAILED_FLIGHTS_BASE}/{operation}", {
+                    "type": "json", "searchday": searchday, "from_time": "0000",
+                    "to_time": "2400", "lang": lang, "inqtimechcd": "E",
+                    "pageNo": page_no, "numOfRows": num_of_rows,
+                })
+                calls += 1
+                rows, total, size = _flight_status_page(data, page_no)
+                if expected is not None and (total, size) != expected:
+                    raise KrairportParseError("IIAC 출도착 페이지 범위가 조회 중 변경되었습니다.")
+                expected = (total, size)
+                for row in rows:
+                    flight = _build_status_flight(row, direction=direction, lang=lang)
+                    identity = (
+                        ("fid", flight.flight_unique_id, flight.flight_id)
+                        if flight.flight_unique_id
+                        else ("schedule", flight.flight_id, str(flight.scheduled_at))
+                    )
+                    if identity in identities:
+                        raise KrairportParseError("IIAC 출도착 페이지에 중복 항공편이 있습니다.")
+                    identities.add(identity)
+                    direction_flights.append(flight)
+                if page_no * size >= total:
+                    break
+                page_no += 1
+            _validate_codeshare_masters(direction_flights)
+            flights.extend(direction_flights)
+        return flights
 
     async def parking_status(
         self,
@@ -462,6 +533,115 @@ def _build_flight(row: Mapping[str, Any], *, direction: Direction) -> Flight:
         )
     except (TypeError, ValueError) as exc:
         raise KrairportParseError(f"failed to parse IIAC flight record: {exc}") from exc
+
+
+def _flight_status_page(
+    data: Mapping[str, Any], page_no: int,
+) -> tuple[list[dict[str, Any]], int, int]:
+    """전체 조회 한 페이지: 성공 header·정수 페이지 메타데이터·항목 수를 모두 확인한다."""
+    response = data.get("response")
+    if not isinstance(response, Mapping):
+        raise KrairportParseError("IIAC 출도착 응답에 response가 없습니다.")
+    header = response.get("header")
+    if not isinstance(header, Mapping) or str(header.get("resultCode", "")).strip() not in {
+        "00", "0",
+    }:
+        raise KrairportParseError("IIAC 출도착 성공 상태가 없습니다.")
+    body = response.get("body")
+    if not isinstance(body, Mapping):
+        raise KrairportParseError("IIAC 출도착 페이지 body가 없습니다.")
+    numbers = []
+    for field in ("pageNo", "numOfRows", "totalCount"):
+        value = body.get(field)
+        if isinstance(value, bool) or not re.fullmatch(r"[0-9]{1,10}", str(value)):
+            raise KrairportParseError("IIAC 출도착 페이지 메타데이터가 올바르지 않습니다.")
+        numbers.append(int(str(value)))
+    page, size, total = numbers
+    if page != page_no or size < 1 or (total == 0 and page != 1):
+        raise KrairportParseError("IIAC 출도착 페이지 범위가 올바르지 않습니다.")
+    items: Any = body.get("items")
+    if isinstance(items, Mapping):
+        items = items.get("item")
+    if items is None or items == "":
+        candidates: list[Any] = []
+    elif isinstance(items, list):
+        candidates = items
+    elif isinstance(items, Mapping):
+        candidates = [items]
+    else:
+        raise KrairportParseError("IIAC 출도착 페이지 항목 구조가 올바르지 않습니다.")
+    if not all(isinstance(item, dict) for item in candidates):
+        raise KrairportParseError("IIAC 출도착 항목이 객체가 아닙니다.")
+    if len(candidates) != max(0, min(size, total - (page - 1) * size)):
+        raise KrairportParseError("IIAC 출도착 페이지 항목 수가 맞지 않습니다.")
+    return candidates, total, size
+
+
+def _build_status_flight(row: Mapping[str, Any], *, direction: Direction, lang: str) -> Flight:
+    """DeOdp 한 행. `airport`/`airportCode`는 상대 공항이고 인천 쪽은 코드만 채운다."""
+    flight_id = strip_or_none(row.get("flightId"))
+    try:
+        scheduled = parse_kst_datetime(row.get("scheduleDateTime"), require_time=True)
+        estimated = parse_kst_datetime(row.get("estimatedDateTime"), require_time=True)
+    except (TypeError, ValueError):
+        raise KrairportParseError("IIAC 항공편 시각을 해석할 수 없습니다.") from None
+    if flight_id is None or scheduled is None:
+        raise KrairportParseError("IIAC 출도착 편명/예정시각이 없습니다.")
+    role = strip_or_none(row.get("codeshare"))
+    codeshare = None if role is None else _CODESHARE_ROLES.get(role.upper())
+    if role is not None and codeshare is None:
+        raise KrairportParseError("IIAC 공동운항 구분 값이 올바르지 않습니다.")
+    master = strip_or_none(row.get("masterflightid"))
+    if codeshare is True and (master is None or master == flight_id):
+        raise KrairportParseError("IIAC 공동운항 판매편에 대표 운항편명이 없습니다.")
+    if codeshare is not True and master is not None:
+        raise KrairportParseError("IIAC 공동운항이 아닌 행에 대표 운항편명이 있습니다.")
+    counterpart_code = strip_or_none(row.get("airportCode"))
+    counterpart_name = strip_or_none(row.get("airport"))
+    departing = direction is Direction.DEPARTURE
+    remark = strip_or_none(row.get("remark"))
+    try:
+        return Flight(
+            provider=Provider.IIAC,
+            airport_code="ICN",
+            flight_id=flight_id,
+            flight_unique_id=strip_or_none(row.get("fid")),
+            direction=direction,
+            airline_name=strip_or_none(row.get("airline")),
+            airline_code=None,
+            departure_airport_code="ICN" if departing else counterpart_code,
+            arrival_airport_code=counterpart_code if departing else "ICN",
+            departure_airport_name=None if departing else counterpart_name,
+            arrival_airport_name=counterpart_name if departing else None,
+            scheduled_at=scheduled,
+            estimated_at=estimated,
+            status_korean=remark if lang == "K" else None,
+            status_english=remark if lang == "E" else None,
+            terminal=strip_or_none(row.get("terminalid")),
+            gate=strip_or_none(row.get("gatenumber")),
+            codeshare=codeshare,
+            master_flight_id=master,
+            line_type=strip_or_none(row.get("typeOfFlight")),
+            raw=dict(row),
+        )
+    except (TypeError, ValueError):
+        raise KrairportParseError("IIAC 항공편 응답을 해석할 수 없습니다.") from None
+
+
+def _validate_codeshare_masters(flights: list[Flight]) -> None:
+    """판매편마다 같은 방향·예정시각·노선의 대표 운항편이 응답 안에 있어야 한다."""
+    masters = {
+        (flight.flight_id, flight.scheduled_at): flight
+        for flight in flights if flight.codeshare is False
+    }
+    for flight in flights:
+        if flight.codeshare is not True:
+            continue
+        master = masters.get((flight.master_flight_id or "", flight.scheduled_at))
+        if master is None or (
+            master.departure_airport_code, master.arrival_airport_code,
+        ) != (flight.departure_airport_code, flight.arrival_airport_code):
+            raise KrairportParseError("IIAC 공동운항 판매편과 대표 운항편이 일치하지 않습니다.")
 
 
 def _build_parking_status(row: Mapping[str, Any]) -> ParkingAreaStatus:
