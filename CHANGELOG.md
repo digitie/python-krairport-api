@@ -7,11 +7,14 @@
   누락·미지 공항·터미널 없는 명칭·미지 종류는 `KrairportParseError`이며 0·현재시각·기본 명칭으로 바꾸지 않는다.
 - IIAC 주차요금 `ParkingChargeInfo/getParkingChargeInformation`을 typed로 지원한다:
   `parse_iiac_parking_fees`·`IiacParkingFee`·`KrairportClient.iiac_parking_fees()`·
-  `iiac_parking_fee_raw_set()`(주차 현황과 같은 완결성 검증, https). 알려진 요금표(`FB0000000{1,2,3}`/
-  `NF0000000{1,2,3}`)의 설명은 모두 해석돼야 하며, 모르는 설명·중복·한쪽만 있는 표·`datetime` 누락은 오류다.
+  `iiac_parking_fee_raw_set()`(주차 현황과 같은 완결성 검증, https). 단기·장기·예약 표(`FB/NF0000000{1,2,3}`)만
+  해석하고 다른 `charid` 행은 설명을 보기 전에 건너뛴다. 필수 규칙(추가 단위·일 최대·있는 기본 설명·유효한
+  `datetime`)을 찾지 못할 때만 오류이고, 모르는 설명·중복·여분의 최대 행은 건너뛰어 `skipped_descriptions`로 세고
+  경고한다. `datetime`은 앞 14/12자리 숫자로 정규화한다. 2026-12-02 실응답 35행(15개 표)으로 확인했다.
 - `parse_kac_parking_fee`로 KAC 요금 원문 한 행을 `parking_fees()`와 같은 규칙으로 해석한다.
 - `PARKING_SOURCE_URLS`로 주차 현황·요금 원천 URL을 공개한다(감사 라벨용).
-- IIAC 요금 응답에도 공용 형식 변경 감지(`_drift.py`)를 건다(`IIAC_PARKING_FEE` 표, 실응답 표본이 없어 미검증).
+- IIAC 요금 응답에도 공용 형식 변경 감지(`_drift.py`)를 건다(`IIAC_PARKING_FEE` 표, 실응답 검증).
+  원시 집합 `iiac_parking_fee_raw_set()`에서도 검사한다.
 
 ## 미배포 — 원천 형식 변경 감지
 

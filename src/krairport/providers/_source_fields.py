@@ -332,8 +332,9 @@ IIAC_FACILITY = SourceFields(
     known_keys=_FACILITY_KNOWN | _COORDINATE_KNOWN,
 )
 
-# B551177 ParkingChargeInfo/getParkingChargeInformation. 로컬 키가 승인되지 않아 실응답 미확인 —
-# transport 시험·표본의 키(charid·chardesc·datetime)다.
+# B551177 ParkingChargeInfo/getParkingChargeInformation.
+# 2026-12-02 실응답 35행의 키는 charid·chardesc·datetime 셋뿐이다
+# (tests/data/live_20261202/iiac_parking_charge_info.json).
 # 파서는 `krairport.parking.parse_iiac_parking_fees`.
 IIAC_PARKING_FEE = SourceFields(
     endpoint="IIAC ParkingChargeInfo/getParkingChargeInformation",
@@ -342,5 +343,4 @@ IIAC_PARKING_FEE = SourceFields(
         "description": ("chardesc",),
         "updated_at": ("datetime",),
     },
-    verified=False,
 )

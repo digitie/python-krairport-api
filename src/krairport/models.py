@@ -94,7 +94,8 @@ class IiacParkingFee(KrairportModel):
 
     한 요금표(`charge_id`)가 `parking_names`의 T1/T2 주차장에 함께 적용된다. 원천은 평일·휴일과
     대형차를 구분하지 않는다. 기본 구간 설명이 없으면 원천 표기대로 첫 구간도 추가 단위로
-    과금되므로 `basic_*`는 `unit_*`와 같다. 금액은 원, 시간은 분이다.
+    과금되므로 `basic_*`는 `unit_*`와 같다. 금액은 원, 시간은 분이다. `updated_at`은 표 행들의 원천
+    `datetime`(분 단위, 실응답 `YYYYMMDDHHMM`) 중 가장 늦은 KST 시각이다.
     """
 
     charge_id: str
@@ -107,6 +108,8 @@ class IiacParkingFee(KrairportModel):
     unit_fee: int
     daily_max_fee: int
     updated_at: datetime
+    #: 이 표에서 해석하지 않고 건너뛴 설명 행 수(모르는 문구·중복·여분의 최대 행). 0이 정상이다.
+    skipped_descriptions: int = 0
     raw_charge_items: tuple[RawRecord, ...] = Field(default=(), repr=False)
     raw_daily_max_items: tuple[RawRecord, ...] = Field(default=(), repr=False)
 

@@ -7,6 +7,8 @@
 - `kac_flight_status_arrival_cju.json` — B551178 `flight-status/arrival`, CJU
 - `kac_parking_realtime_gmp.json` — B551178 `parking-realtime-status/info`, GMP
 - `iiac_tracking_parking.json` — B551177 `StatusOfParking/getTrackingParking`
+- `iiac_parking_charge_info.json` — B551177 `ParkingChargeInfo/getParkingChargeInformation`, 전체 35행
+  (totalCount 35, resultCode 00). 2026-12-02 IIAC_SERVICE_KEY로 GET 1회, 이 표본만 전체 행이다.
 
 같은 날 `openapi.airport.co.kr`(주차요금·항공기·스케줄·시설·버스·제주 택시)는 접속되지 않았고,
 B551177의 나머지 operation은 로컬 키가 승인되지 않아(`SERVICE_KEY_IS_NOT_REGISTERED_ERROR`) 받지 못했다.

@@ -74,18 +74,22 @@ SDK 시험 자체는 외부 API·실키·DB를 사용하지 않으며 운영 수
 | 터미널 | None | `floor` 앞 `T1`/`T2` (없으면 오류) |
 | 종류 | None | 예약 → 장기 → 화물 → 단기 순 키워드 (없으면 오류) |
 | 총면수/점유 | `parkingFullSpace`/`parkingIstay` | `parkingarea`/`parking` |
-| 관측시각 | `parkingGetdate`+`parkingGettime`, 초 단위 KST | `datetm`, 초 단위 KST |
+| 관측시각 | `parkingGetdate`+`parkingGettime`, 초 단위 KST | `datetm`: 14자리(`…SS.000`)는 초, 12자리·`YYYY-MM-DD HH:MM`은 분 |
 
-IIAC 요금(`parse_iiac_parking_fees`)은 `charid`별 설명을 해석한다. `FB…` 표는 `최초 HH:MM … N원`(기본, 0~1개)과
-`HH:MM 초과 … N원`(추가 단위, 정확히 1개), `NF…` 표는 `최대 … N원` 정확히 1개다. 기본 설명이 없으면 원천 표기대로
-첫 구간도 추가 단위로 과금된다(`basic_* = unit_*`). `updated_at`은 그 표 행들의 `datetime` 중 가장 늦은 KST 시각이다.
-원천은 소형차·평일휴일 공통 표만 주므로 대형차·휴일 구분은 소비자가 만들지 않는다.
-알려진 표 id 밖의 행은 다른 안내로 보고 건너뛴다.
+IIAC 요금(`parse_iiac_parking_fees`)은 단기·장기·예약 표(`FB/NF0000000{1,2,3}`)만 해석한다. 실응답은 15개 표를
+주며(2026-12-02, 35행) 다른 `charid` 행은 설명을 보기 전에 건너뛴다. 알려진 표에서 `최초 HH:MM … N원`은 기본,
+`HH:MM 초과 … N원`은 추가 단위, `NF…`의 `최대 … N원`은 일 최대다. 첫 행이 이기고, 모르는 설명·중복·여분의 최대 행은
+건너뛰어 `skipped_descriptions`로 세며 WARNING·`KrairportSchemaDriftWarning`을 낸다. 오류는 필수 규칙을 찾지 못할
+때뿐이다: 추가 단위 없음·일 최대 없음, 기본 설명이 있는데 해석 불가(추가 단위로 대체하면 과소 청구다), 표의
+`datetime`이 하나도 유효하지 않음, 요금·최대 중 한쪽만 있는 표, 알려진 표가 없는 응답. 기본 설명이 아예 없으면 원천
+표기대로 첫 구간도 추가 단위로 과금된다(`basic_* = unit_*`). `updated_at`은 표 행들의 `datetime`(앞 14/12자리 숫자로
+정규화, 실응답은 12자리라 분 단위) 중 가장 늦은 KST 시각이다. 원천은 소형차·평일휴일 공통 표만 주므로 대형차·휴일
+구분은 소비자가 만들지 않는다.
 
 ### fixture 출처(요금)
 
-- IIAC 요금 실응답 표본은 아직 없다(로컬 키가 B551177 ParkingChargeInfo에 미승인).
-  `transport_iiac_parking_fee_20260508.json`은 transport 시험·표본의 설명 문구 형태이며 실제 바이트가 아니다.
+- IIAC 요금 실응답: `tests/data/live_20261202/iiac_parking_charge_info.json`(2026-12-02 GET 1회, 전체 35행).
+  `transport_iiac_parking_fee_20260508.json`은 transport 표본 문구 형태이며 단기·장기·예약 3표의 설명이 실응답과 같다.
 - KAC 요금 원문도 기록된 실응답이 없다. `transport_kac_parking_fee_gmp.xml`은 transport가 2026-08-23 실키로 확인한
   camelCase 필드명(`siteName`·`parkingParkingName`·`parkingBasicAccount`…)에 합성 금액을 넣은 것이다.
   `kac_parking_fee.xml`의 `parkingName`·`parkingDayMaxAccount`는 최초 골격 커밋의 가정이며 #13 이후 별칭(뒤 순위)으로만 남는다.

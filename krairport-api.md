@@ -604,6 +604,38 @@ Live 테스트:
 IIAC의 14자리 시각 뒤 정확히 `.000`이 붙는 실제 원문도 같은 초의 KST로 허용한다.
 비영 소수부는 정밀도를 버려 승인하지 않고 거부하며, 원문과 과거 날짜는 보존한다.
 
+## 주차 현황·요금의 엄격 해석(수집 소비자용)
+
+HTTP를 호출하지 않는 공개 parser다. 원문은 오류 메시지에 넣지 않는다.
+
+```python
+from krairport import (
+    parse_parking_observation, parse_parking_lot, parse_parking_capacity,
+    parse_iiac_parking_fees, parse_kac_parking_fee, PARKING_SOURCE_URLS,
+)
+
+receipt = await client.parking_raw_set(provider="kac")
+rows = [parse_parking_observation(item, provider="kac") for item in receipt.items]
+fees = parse_iiac_parking_fees((await client.iiac_parking_fee_raw_set()).items)
+```
+
+- `parse_parking_observation(raw, provider=)` → `ParkingObservation(lot, total_spaces, occupied_spaces,
+  observed_at, raw)`. 수치·시각은 `parse_parking_snapshot_values`와 같은 규칙이다. 관측시각 정밀도는 원천을 따른다:
+  KAC `parkingGettime`은 초, IIAC `datetm`은 14자리(`…SS.000`)면 초, 12자리·`YYYY-MM-DD HH:MM`이면 분이다.
+- `parse_parking_lot(raw, provider=)` → `ParkingLotRef`(수치·시각을 보지 않는 주차장 식별).
+  KAC는 `aprKor`를 번들 공항표 한글명으로 대응하고(`aprEng`가 있으면 일치 검사), 실시간 명칭을 요금 원천 공식 명칭
+  (`canonical_parking_name`, `KAC_PARKING_NAME_ALIASES`)으로 맞춘다. IIAC는 `floor` 앞 `T1`/`T2`와
+  예약→장기→화물→단기 키워드로 `terminal`·`category`를 정한다. 미지 공항·명칭 누락·터미널/종류 없는 명칭은 오류다.
+- `parse_parking_capacity(raw, provider=)` → 원천이 보고한 총면수(정확히 0이면 폐쇄 신호).
+- `parse_iiac_parking_fees(items)` → `list[IiacParkingFee]`. `ParkingChargeInfo`의 단기·장기·예약 표
+  (`IIAC_PARKING_FEE_PROFILES`)만 해석하고 다른 `charid` 행은 건너뛴다. 필수 규칙(추가 단위·일 최대·있는 기본 설명·
+  유효한 `datetime`)을 찾지 못할 때만 `KrairportParseError`이고, 그 밖의 설명은 건너뛰어 `skipped_descriptions`로
+  세며 WARNING·`KrairportSchemaDriftWarning`을 낸다. `datetime`은 앞 14/12자리 숫자로 정규화한다(실응답은 12자리, 분).
+- `KrairportClient.iiac_parking_fee_raw_set()`/`iiac_parking_fees()`: https 완결 조회. 원시 집합에도 형식 변경 감지
+  (`IIAC_PARKING_FEE`, 2026-12-02 실응답으로 검증)를 건다.
+- `parse_kac_parking_fee(raw, airport_code=)` → `ParkingFee`(`parking_fees()`와 같은 규칙).
+- `PARKING_SOURCE_URLS`: `kac_parking`·`kac_parking_fee`·`iiac_parking`·`iiac_parking_fee` 원천 URL(감사 라벨용).
+
 ## KAC 주차 현황의 공식 GW 전환
 
 `parking_status()`와 `parking_raw_set(provider="kac")`만 공식 15158681의

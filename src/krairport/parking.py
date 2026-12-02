@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import logging
 import re
+import warnings
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
 from krairport._time import parse_kst_datetime
 from krairport.enums import Provider, normalize_provider
-from krairport.exceptions import KrairportParseError
+from krairport.exceptions import KrairportParseError, KrairportSchemaDriftWarning
 from krairport.models import (
     IiacParkingFee,
     ParkingFee,
@@ -19,6 +21,8 @@ from krairport.models import (
     ParkingSnapshotValues,
 )
 from krairport.types import ProviderLike
+
+_logger = logging.getLogger("krairport")
 
 
 def _count(value: Any) -> int:
@@ -257,67 +261,112 @@ def _minutes(description: str) -> int:
     return hours * 60 + minutes
 
 
-def _iiac_fee_updated_at(items: list[Mapping[str, Any]]) -> datetime:
-    latest: datetime | None = None
-    for item in items:
-        value = item.get("datetime")
-        text = value.strip() if isinstance(value, str) else ""
-        if re.fullmatch(r"[0-9]{12}(?:[0-9]{2})?", text) is None:
-            raise KrairportParseError("parking IIAC fee datetime is missing or malformed")
-        try:
-            parsed = parse_kst_datetime(text, require_time=True)
-        except (TypeError, ValueError, OverflowError):
-            raise KrairportParseError("parking IIAC fee datetime is invalid") from None
-        if parsed is not None and (latest is None or parsed > latest):
-            latest = parsed
-    if latest is None:
-        raise KrairportParseError("parking IIAC fee datetime is missing")
-    return latest
+def _iiac_fee_timestamp(value: Any) -> datetime | None:
+    """원천 `datetime`을 앞 14(또는 12)자리 숫자로 정규화해 KST로 읽는다.
+
+    실응답은 `YYYYMMDDHHMM`이다. `…000000.000`·17자리·`YYYY-MM-DD HH:MM[:SS]` 표기도 같은 시각으로
+    읽는다. 12자리 미만이거나 달력에 없는 값은 None이다(행 값은 쓰되 시각 근거로는 쓰지 않는다).
+    """
+    if isinstance(value, bool) or not isinstance(value, (str, int)):
+        return None
+    digits = "".join(ch for ch in str(value) if ch.isascii() and ch.isdigit())
+    if len(digits) >= 14:
+        digits = digits[:14]
+    elif len(digits) >= 12:
+        digits = digits[:12]
+    else:
+        return None
+    try:
+        return parse_kst_datetime(digits, require_time=True)
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _iiac_fee_amount(text: str) -> tuple[int, int] | KrairportParseError:
+    try:
+        return _minutes(text), _won(text)
+    except KrairportParseError as exc:
+        return exc
 
 
 def parse_iiac_parking_fees(items: Sequence[Mapping[str, Any]]) -> list[IiacParkingFee]:
     """IIAC `ParkingChargeInfo/getParkingChargeInformation` 원문 항목 전체를 요금표로 해석한다.
 
-    알려진 요금표 id(`IIAC_PARKING_FEE_PROFILES`)의 설명은 모두 해석돼야 한다.
-    기본(`최초 HH:MM … N원`)·추가(`HH:MM 초과 … N원`)·일 최대(`최대 … N원`) 외의 설명,
-    중복 설명, 요금과 최대요금 중 한쪽만 있는 표, 알려진 표가 하나도 없는 응답은
-    원천 형식 변경으로 보고 `KrairportParseError`를 낸다.
-    알려지지 않은 id의 행은 해석하지 않고 건너뛴다(다른 요금 안내).
+    실응답(2026-12-02, 35행)은 `FB/NF00000001~15` 15개 표를 준다. 이 중 단기·장기·예약
+    (`IIAC_PARKING_FEE_PROFILES`)만 해석하고 나머지 id의 행은 `chardesc`를 보기 전에 건너뛴다.
+
+    알려진 표에서 필수 규칙을 찾지 못할 때만 `KrairportParseError`다: 추가 단위(`HH:MM 초과 … N원`),
+    일 최대(`최대 … N원`), 있는데 해석되지 않는 기본(`최초 HH:MM … N원`), 표의 유효한 `datetime`.
+    기본 설명이 아예 없으면 원천 표기대로 첫 구간도 추가 단위로 과금된다(`basic_* = unit_*`).
+    그 밖의 설명(모르는 문구·중복·여분의 최대 행·설명 없는 행)은 건너뛰고 `skipped_descriptions`로
+    세며 `krairport` logger WARNING과 `KrairportSchemaDriftWarning`으로 알린다.
+    요금표·최대요금 중 한쪽만 있거나 알려진 표가 하나도 없는 응답도 오류다.
     """
     if isinstance(items, (str, bytes)) or not isinstance(items, Sequence):
         raise KrairportParseError("parking IIAC fee items must be a list")
+    known_ids = set(IIAC_PARKING_FEE_PROFILES) | {
+        max_id for max_id, _, _ in IIAC_PARKING_FEE_PROFILES.values()
+    }
     by_id: dict[str, list[Mapping[str, Any]]] = {}
     for item in items:
         if not isinstance(item, Mapping):
             raise KrairportParseError("parking IIAC fee item must be an object")
-        charge_id = _required_text(item, "charid", "IIAC fee charid")
-        _required_text(item, "chardesc", "IIAC fee chardesc")
+        charge_id = item.get("charid")
+        charge_id = charge_id.strip() if isinstance(charge_id, str) else None
+        if charge_id not in known_ids:
+            continue  # 다른 요금 안내(경차·화물·정기권 등)다. 설명을 보지 않는다.
         by_id.setdefault(charge_id, []).append(item)
     fees: list[IiacParkingFee] = []
+    skipped_total = 0
     for fee_id, (max_id, category, names) in IIAC_PARKING_FEE_PROFILES.items():
         fee_items, max_items = by_id.get(fee_id, []), by_id.get(max_id, [])
         if not fee_items and not max_items:
             continue
         if not fee_items or not max_items:
             raise KrairportParseError("parking IIAC fee table lacks its fee or daily max rows")
-        basic: tuple[int, int] | None = None
+        skipped = 0
+        basic: tuple[int, int] | KrairportParseError | None = None
         unit: tuple[int, int] | None = None
+        unit_error: KrairportParseError | None = None
         for item in fee_items:
-            text = " ".join(str(item["chardesc"]).split())
+            raw_text = item.get("chardesc")
+            text = " ".join(raw_text.split()) if isinstance(raw_text, str) else ""
             if text.startswith("최초") and basic is None:
-                basic = (_minutes(text), _won(text))
+                basic = _iiac_fee_amount(text)
             elif "초과" in text and not text.startswith("최초") and unit is None:
-                unit = (_minutes(text), _won(text))
+                parsed = _iiac_fee_amount(text)
+                if isinstance(parsed, KrairportParseError):
+                    unit_error, skipped = parsed, skipped + 1
+                else:
+                    unit = parsed
             else:
-                raise KrairportParseError(
-                    "parking IIAC fee description is unrecognized or repeated"
-                )
+                skipped += 1
+        if isinstance(basic, KrairportParseError):
+            raise KrairportParseError(f"parking IIAC fee base charge is unparsable: {basic}")
         if unit is None:
-            raise KrairportParseError("parking IIAC fee table lacks its per-unit charge")
-        if len(max_items) != 1 or "최대" not in str(max_items[0]["chardesc"]):
-            raise KrairportParseError("parking IIAC fee daily max must be exactly one 최대 row")
-        daily_max = _won(" ".join(str(max_items[0]["chardesc"]).split()))
+            detail = f": {unit_error}" if unit_error is not None else ""
+            raise KrairportParseError(f"parking IIAC fee table lacks its per-unit charge{detail}")
+        daily_max: int | None = None
+        max_error: KrairportParseError | None = None
+        for item in max_items:
+            raw_text = item.get("chardesc")
+            text = " ".join(raw_text.split()) if isinstance(raw_text, str) else ""
+            if daily_max is None and "최대" in text:
+                try:
+                    daily_max = _won(text)
+                    continue
+                except KrairportParseError as exc:
+                    max_error = exc
+            skipped += 1
+        if daily_max is None:
+            detail = f": {max_error}" if max_error is not None else ""
+            raise KrairportParseError(f"parking IIAC fee table lacks its daily max{detail}")
+        stamps = [_iiac_fee_timestamp(item.get("datetime")) for item in [*fee_items, *max_items]]
+        valid = [stamp for stamp in stamps if stamp is not None]
+        if not valid:
+            raise KrairportParseError("parking IIAC fee table has no valid datetime")
         basic_minutes, basic_fee = basic if basic is not None else unit
+        skipped_total += skipped
         fees.append(
             IiacParkingFee(
                 charge_id=fee_id,
@@ -329,13 +378,21 @@ def parse_iiac_parking_fees(items: Sequence[Mapping[str, Any]]) -> list[IiacPark
                 unit_minutes=unit[0],
                 unit_fee=unit[1],
                 daily_max_fee=daily_max,
-                updated_at=_iiac_fee_updated_at([*fee_items, *max_items]),
+                updated_at=max(valid),
+                skipped_descriptions=skipped,
                 raw_charge_items=tuple(dict(item) for item in fee_items),
                 raw_daily_max_items=tuple(dict(item) for item in max_items),
             )
         )
     if not fees:
         raise KrairportParseError("parking IIAC fee response has no known fee table")
+    if skipped_total:
+        message = (
+            "IIAC ParkingChargeInfo: 알려진 요금표에서 해석하지 않은 설명 "
+            f"{skipped_total}행을 건너뛰었다"
+        )
+        _logger.warning(message)
+        warnings.warn(message, KrairportSchemaDriftWarning, stacklevel=2)
     return fees
 
 
