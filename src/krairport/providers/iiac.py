@@ -296,6 +296,11 @@ class IiacClient:
                 "pageNo": page_no, "numOfRows": num_of_rows,
             })
             candidates, total, size = _flight_status_page(data, page_no)
+            # 키가 페이지 전체에서 사라지면 형식 변경이다(행 이탈과 달리 하루 전체를 실패로 본다).
+            check_schema_drift(
+                [row for row in candidates if isinstance(row, Mapping)],
+                fields.IIAC_FLIGHT_STATUS, self._schema_drift,
+            )
             if expected is None:
                 # 첫 페이지 총건수로 이 방향의 남은 페이지를 안다. 모자라면 부르지 않고 실패.
                 budget.require(-(-total // size) - 1)

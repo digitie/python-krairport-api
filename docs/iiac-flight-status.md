@@ -71,10 +71,19 @@
 
 ## schema drift guard(#17)와의 연결
 
-#17(`fix/schema-drift-guard`)은 아직 열려 있다. 이 메서드는 아직 `check_schema_drift`를 부르지 않는다.
-**나중에 머지되는 쪽이** `_read_status_direction`에서 `_flight_status_page`가 돌려준 객체 행에
-`check_schema_drift(rows, fields.IIAC_FLIGHT, self._schema_drift)`를 건다. 위 실제 응답으로
-`flightId`·`scheduleDateTime` 키가 확인됐으므로 그때 `IIAC_FLIGHT`의 `verified=False`를 풀 수 있다.
+#17(`3d4a961`) 위로 다시 올렸다. `_read_status_direction`이 페이지마다 객체 행에
+`check_schema_drift(rows, fields.IIAC_FLIGHT_STATUS, self._schema_drift)`를 건다.
+
+- `IIAC_FLIGHT_STATUS`(`providers/_source_fields.py`)는 이 메서드의 파서 `_build_status_flight`가 읽는 키 표다.
+  위 실응답 4페이지에서 모든 행에 있던 `flightId`·`fid`·`scheduleDateTime`·`estimatedDateTime`·`airline`·
+  `codeshare`·`masterflightid`·`remark`·`terminalid`·`gatenumber`·`typeOfFlight`를 **검증** 필드로 둔다
+  (null 값은 키가 있는 것으로 본다). `airport`·`airportCode`와 파서가 읽지 않는 `chkinrange`·`fstandposition`·
+  `carousel`·`exitnumber`는 `known_keys`다.
+- 키가 한 페이지의 **모든** 행에서 사라지면 행 이탈(그 행만 버림)이 아니라 형식 변경이다:
+  `schema_drift="raise"`(기본)면 `KrairportSchemaDriftError`(`KrairportParseError` 하위)로 하루 전체가 실패하고,
+  `"warn"`이면 경고만 내고 계속한다. 키 이름이 바뀌어 모든 행이 "편명 없음"으로 조용히 버려지는 일을 막는다.
+- 한 페이지 단위 `departures()`/`arrivals()`의 표 `IIAC_FLIGHT`(`_build_flight`)는 #17 그대로 미검증이다 — 그 파서의
+  alias 묶음이 DeOdp 실제 키와 다르고, 당일 Odp는 실응답을 보지 못했다.
 
 ## 실측 수용
 

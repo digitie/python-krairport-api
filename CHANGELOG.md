@@ -41,6 +41,8 @@
 - DeOdp `codeshare`(`Master`/`Slave`)·`masterflightid`·`airportCode`·`remark`·`typeOfFlight`·`fid`를
   `Flight`에 정규화한다. 공동운항 행은 병합하지 않는다. 기존 `departures()`/`arrivals()`는 그대로다.
 - 2026-12-02 인천 실제 응답의 부분 집합을 회귀 fixture로 추가했다(`docs/iiac-flight-status.md`).
+- 형식 변경 감지(#17)에 연결했다: 새 검증 표 `IIAC_FLIGHT_STATUS`(실응답 2,345행으로 확인한 11개 키)로 페이지마다
+  검사하고, 키가 페이지 전체에서 사라지면 행 이탈이 아니라 `KrairportSchemaDriftError`다.
 
 ## 미배포 — KAC 운항 GW
 
