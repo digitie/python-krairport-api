@@ -144,3 +144,27 @@ def test_kac_fee_row_parses_like_parking_fees_with_requested_airport():
         parse_kac_parking_fee({**rows[0], "parkingBasicAccount": "-1"}, airport_code="GMP")
     with pytest.raises(KrairportParseError, match="must be an object"):
         parse_kac_parking_fee("row", airport_code="GMP")  # type: ignore[arg-type]
+
+
+async def test_iiac_fee_key_rename_warns_through_shared_drift_guard_then_fails_strictly():
+    from krairport import KrairportSchemaDriftWarning
+
+    document = json.loads(json.dumps(FEE_DOCUMENT))
+    for item in document["response"]["body"]["items"]:
+        item["chargeDesc"] = item.pop("chardesc")
+    session = AsyncFakeSession([FakeResponse(json_data=document)])
+    async with KrairportClient(iiac_service_key="fixture", session=session, retries=0) as client:
+        with pytest.warns(KrairportSchemaDriftWarning, match="chardesc"):
+            with pytest.raises(KrairportParseError, match="chardesc is missing"):
+                await client.iiac_parking_fees()
+
+
+@pytest.mark.parametrize("field", ["charge_id", "description", "updated_at"])
+def test_iiac_fee_drift_table_aliases_are_exactly_what_the_parser_requires(field):
+    from krairport.providers._source_fields import IIAC_PARKING_FEE
+
+    (alias,) = IIAC_PARKING_FEE.fields[field]
+    rows = [{k: v for k, v in item.items() if k != alias} for item in FEE_ITEMS]
+    with pytest.raises(KrairportParseError, match=alias):
+        parse_iiac_parking_fees(rows)
+    assert set().union(*IIAC_PARKING_FEE.fields.values()) == set(FEE_ITEMS[0])

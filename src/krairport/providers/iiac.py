@@ -105,7 +105,11 @@ class IiacClient:
         await self._http.aclose()
 
     def _rows(self, data: Mapping[str, Any], spec: SourceFields) -> list[dict[str, Any]]:
-        rows = _extract_items(data)
+        return self._checked(_extract_items(data), spec)
+
+    def _checked(
+        self, rows: list[dict[str, Any]], spec: SourceFields,
+    ) -> list[dict[str, Any]]:
         check_schema_drift(rows, spec, self._schema_drift)
         return rows
 
@@ -561,8 +565,12 @@ class IiacClient:
     async def parking_fees(self) -> list[IiacParkingFee]:
         """주차요금 설명을 엄격히 해석한 요금표. 해석 규칙은 `parse_iiac_parking_fees`와 같다."""
         from krairport.parking import parse_iiac_parking_fees
+        from krairport.providers._source_fields import IIAC_PARKING_FEE
 
-        return parse_iiac_parking_fees((await self.parking_fee_raw_set()).items)
+        rows = list((await self.parking_fee_raw_set()).items)
+        # 키가 응답 전체에서 사라진 형식 변경은 공용 감지로 먼저 알린다(미검증 표라 경고).
+        # 행 단위 누락은 엄격 해석이 `KrairportParseError`로 거부한다.
+        return parse_iiac_parking_fees(self._checked(rows, IIAC_PARKING_FEE))
 
     async def raw_items(
         self,
