@@ -46,5 +46,30 @@ class KrairportParseError(KrairportError):
     """공급자 응답을 기대 구조로 파싱하지 못한 경우."""
 
 
+class KrairportSchemaDriftError(KrairportParseError):
+    """원천 응답 형식이 바뀌어 모델 필드의 원천 키가 페이지 전체에서 사라진 경우.
+
+    `endpoint`는 원천 operation, `missing_fields`는 사라진 모델 필드 → 그 필드가 읽는 원천 키
+    (alias) 목록, `unexpected_keys`는 응답에서 처음 보는 키 일부다. 값은 담지 않는다.
+    """
+
+    def __init__(
+        self,
+        endpoint: str,
+        missing_fields: dict[str, tuple[str, ...]],
+        unexpected_keys: tuple[str, ...] = (),
+    ) -> None:
+        missing = "; ".join(
+            f"{field}({'|'.join(aliases)})" for field, aliases in missing_fields.items()
+        )
+        message = f"{endpoint}: 원천 응답에서 필드가 사라졌습니다 — {missing}"
+        if unexpected_keys:
+            message += f" / 처음 보는 키: {', '.join(unexpected_keys)}"
+        super().__init__(message)
+        self.endpoint = endpoint
+        self.missing_fields = missing_fields
+        self.unexpected_keys = unexpected_keys
+
+
 class UnsupportedAirportError(KrairportRequestError):
     """요청한 공항/공급자 조합을 지원하지 않는 경우."""

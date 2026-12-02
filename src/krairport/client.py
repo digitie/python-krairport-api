@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from datetime import date
 from typing import Any, TypeVar
 
+from krairport._drift import SchemaDriftMode
 from krairport._http import DEFAULT_MAX_RETRY_AFTER, SessionLike
 from krairport._ratelimit import AsyncTokenBucket
 from krairport._routing import provider_for_airport
@@ -55,6 +56,7 @@ class KrairportClient:
         session: SessionLike | None = None,
         kac_client: KacClient | None = None,
         iiac_client: IiacClient | None = None,
+        schema_drift: SchemaDriftMode = "raise",
     ) -> None:
         self.rate_limiter = rate_limiter if rate_limiter is not None else AsyncTokenBucket(max_rps)
         self.config = KrairportConfig(
@@ -70,6 +72,7 @@ class KrairportClient:
             retries=retries,
             rate_limiter=self.rate_limiter,
             max_retry_after=max_retry_after,
+            schema_drift=schema_drift,
         )
         self.iiac = iiac_client or IiacClient(
             iiac_service_key,
@@ -78,6 +81,7 @@ class KrairportClient:
             retries=retries,
             rate_limiter=self.rate_limiter,
             max_retry_after=max_retry_after,
+            schema_drift=schema_drift,
         )
 
         self.kac._http.rate_limiter = self.rate_limiter

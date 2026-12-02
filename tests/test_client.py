@@ -81,6 +81,7 @@ async def test_unified_client_routes_iiac_parking_status() -> None:
             "parking": "장기주차장",
             "parkingIstay": "10",
             "parkingFullSpace": "100",
+            "datetm": "202604301200",
         }
     )
     session = FakeSession([FakeResponse(json_data=payload)])
@@ -268,9 +269,15 @@ async def test_async_unified_client_routes_many_methods(load_fixture) -> None:  
                 text=_xml_response(
                     "<parkingAirportCode>GMP</parkingAirportCode><parkingAirportName>GMP</parkingAirportName>"
                     "<parkingOccupiedSpace>10</parkingOccupiedSpace><parkingTotalSpace>100</parkingTotalSpace>"
+                    "<sysGetdate>202604301200</sysGetdate>"
                 )
             ),
-            FakeResponse(json_data=_json_response({"terminal": "T1", "parkingIstay": "1"})),
+            FakeResponse(json_data=_json_response(
+                {
+                    "terminal": "T1", "parking": "P1", "parkingIstay": "1",
+                    "parkingFullSpace": "2", "datetm": "202604301200",
+                }
+            )),
             FakeResponse(json_data=_json_response({"terno": "T1", "entrygate": "A", "kor": "1"})),
             FakeResponse(json_data=_json_response({"adate": "20260430", "atime": "06_07"})),
             FakeResponse(json_data=_json_response({"flightId": "KE1", "scheduleTime": "0900"})),

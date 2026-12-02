@@ -1,0 +1,32 @@
+[
+  {
+    "floor": "T1 단기주차장지하1층",
+    "parking": "372",
+    "parkingarea": "520",
+    "datetm": "20261202200933.000"
+  },
+  {
+    "floor": "T1 단기주차장지하2층",
+    "parking": "883",
+    "parkingarea": "1334",
+    "datetm": "20261202200933.000"
+  },
+  {
+    "floor": "T1 단기주차장지하3층",
+    "parking": "131",
+    "parkingarea": "639",
+    "datetm": "20261202200933.000"
+  },
+  {
+    "floor": "T1 단기주차장지상층",
+    "parking": "666",
+    "parkingarea": "1052",
+    "datetm": "20261202200934.000"
+  },
+  {
+    "floor": "T1 장기 P1 주차장",
+    "parking": "2213",
+    "parkingarea": "2769",
+    "datetm": "20261202200934.000"
+  }
+]

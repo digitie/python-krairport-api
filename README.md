@@ -376,10 +376,22 @@ KrairportError
 ├── KrairportNetworkError      # httpx timeout / connection error
 ├── KrairportServerError       # 5xx, 공급자 응답 이상
 ├── KrairportParseError        # XML/JSON 구조 또는 타입 변환 오류
+│   └── KrairportSchemaDriftError  # 원천 형식 변경: 모델 필드의 원천 키가 응답 전체에서 사라짐
 └── UnsupportedAirportError    # 해당 기능을 지원하지 않는 공항
 ```
 
 기관별 에러 코드/메시지는 다르므로 내부에서 매핑하되, public API는 위 공통 예외 계층만 노출하는 쪽을 권장합니다.
+
+### 형식 변경 감지
+
+공급자가 필드 이름을 바꾸면 예전 이름만 읽는 파서는 오류 없이 `None`을 채운다. 이를 막으려고
+모델 메서드(`departures`·`parking_status`·`parking_fees` 등)는 응답 행이 1개 이상일 때 operation별
+"모델 필드 → 원천 키" 표(`krairport/providers/_source_fields.py`)를 확인한다. 어떤 필드의 원천 키가
+**모든 행에서 없으면** `KrairportSchemaDriftError`를 낸다. 키가 있고 값이 빈 것, 일부 행에만 없는 것은
+정상 결측이다. 예외의 `endpoint`·`missing_fields`(필드 → 원천 키)·`unexpected_keys`(처음 보는 키, 최대 10개)로
+무엇이 바뀌었는지 알 수 있고 값은 담지 않는다. 새 키가 추가된 것만으로는 실패하지 않는다.
+기본은 실패이며, 소비자가 꼭 필요하면 `KrairportClient(..., schema_drift="warn")`(또는 `KacClient`·`IiacClient`)로
+`krairport` 로거 경고로 낮출 수 있다. `raw_items`·`parking_raw_set` 같은 원시 행 API는 검사하지 않는다.
 
 ---
 
