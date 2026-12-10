@@ -60,23 +60,24 @@ async def test_captured_public_page_preserves_all_marketing_flights() -> None:
 
 
 @pytest.mark.parametrize("direction", ["departure", "arrival"])
-async def test_codeshare_can_cross_pages_without_collapsing_marketing_ids(direction: str) -> None:
+async def test_codeshare_pair_survives_time_window_collection(direction: str) -> None:
     pair = _pair()
+    later = deepcopy(pair[0])
+    later.update(fid="0000000000000099999999", flightid="7C101", masterflightid="",
+                 codeshare="N", scheduledatetime="202610251300")
     if direction == "arrival":
-        for row in pair:
+        for row in [*pair, later]:
             row["io"] = "I"
             row["depAirportCode"], row["arrvAirportCode"] = "CJU", "GMP"
-    responses = [_response([row], page=index, size=1, total=2)
-                 for index, row in enumerate(pair, start=1)]
-    responses.insert(0 if direction == "arrival" else len(responses), _response([]))
+    windowed = [_response(pair, size=2, total=3), _response(pair, size=2),
+                _response([later], size=2)]
+    responses = [_response([]), *windowed] if direction == "arrival" else [*windowed, _response([])]
     session = FakeSession(responses)
     async with KrairportClient(kac_service_key="offline-key", session=session, retries=0) as client:
         flights = await client.kac.flight_status(airport_code="GMP", searchday="20261025")
-    assert [flight.flight_id for flight in flights] == ["LJ6301", "KE5153"]
+    assert [flight.flight_id for flight in flights] == ["LJ6301", "KE5153", "7C101"]
     assert all(str(flight.direction) == direction for flight in flights)
-    assert [call.params["pageNo"] for call in session.calls] == (
-        [1, 1, 2] if direction == "arrival" else [1, 2, 1]
-    )
+    assert all(call.params["pageNo"] == 1 for call in session.calls)
 
 
 @pytest.mark.parametrize(
@@ -176,37 +177,45 @@ async def test_singleton_route_policy_is_unchanged() -> None:
 
 
 @pytest.mark.parametrize("changed_schedule", [False, True])
-@pytest.mark.parametrize("across_pages", [False, True])
-async def test_same_fid_and_marketing_id_remain_duplicates(
-    changed_schedule: bool, across_pages: bool,
-) -> None:
+async def test_same_fid_and_marketing_id_remain_duplicates(changed_schedule: bool) -> None:
     first = _pair()[0]
     second = deepcopy(first)
     if changed_schedule:
         second["scheduledatetime"] = "202610250610"
-    responses = (
-        [_response([first], size=1, total=2), _response([second], page=2, size=1, total=2)]
-        if across_pages else [_response([first, second])]
-    )
-    session = FakeSession(responses)
+    session = FakeSession([_response([first, second])])
     async with KrairportClient(kac_service_key="offline-key", session=session, retries=0) as client:
         with pytest.raises(KrairportParseError, match="중복"):
             await client.kac.flight_status(airport_code="GMP", searchday="20261025")
-    assert len(session.calls) == (2 if across_pages else 1)
+    assert len(session.calls) == 1
 
 
-async def test_overlapping_codeshare_pages_still_fail() -> None:
-    first, marketing = _pair()
-    third = deepcopy(marketing)
-    third["flightid"] = "KE5154"
+async def test_same_fid_and_marketing_id_repeated_in_another_window_fail() -> None:
+    first = _pair()[0]
+    second = deepcopy(first)
+    second["scheduledatetime"] = "202610251300"
     session = FakeSession([
-        _response([first, marketing], size=2, total=4),
-        _response([third, marketing], page=2, size=2, total=4),
+        _response([first], size=1, total=2),
+        _response([first], size=1),
+        _response([second], size=1),
     ])
     async with KrairportClient(kac_service_key="offline-key", session=session, retries=0) as client:
         with pytest.raises(KrairportParseError, match="중복"):
             await client.kac.flight_status(airport_code="GMP", searchday="20261025")
-    assert len(session.calls) == 2
+    assert len(session.calls) == 3
+
+
+async def test_codeshare_marketing_row_repeated_in_another_window_still_fails() -> None:
+    first, marketing = _pair()
+    repeated = deepcopy(marketing)
+    repeated["scheduledatetime"] = "202610251300"
+    session = FakeSession([
+        _response([first, marketing], size=2, total=3), _response([first, marketing], size=2),
+        _response([repeated], size=2),
+    ])
+    async with KrairportClient(kac_service_key="offline-key", session=session, retries=0) as client:
+        with pytest.raises(KrairportParseError, match="중복"):
+            await client.kac.flight_status(airport_code="GMP", searchday="20261025")
+    assert len(session.calls) == 3
 
 
 async def test_same_fid_in_opposite_direction_has_an_independent_identity() -> None:
