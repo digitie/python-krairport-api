@@ -1,5 +1,6 @@
 """GW 출도착의 정상·잘린·중복 페이지를 외부 요청 없이 검증한다."""
 
+from copy import deepcopy
 from typing import Any
 
 import pytest
@@ -56,7 +57,11 @@ class GatewaySession(FakeSession):
         def append(parent: ET.Element, data: dict[str, Any]) -> None:
             for key, value in data.items():
                 element = ET.SubElement(parent, key)
-                if isinstance(value, dict):
+                if isinstance(value, list):
+                    parent.remove(element)
+                    for entry in value:
+                        append(parent, {key: entry})
+                elif isinstance(value, dict):
                     append(element, value)
                 elif value is not None:
                     element.text = str(value)
@@ -69,100 +74,152 @@ class GatewaySession(FakeSession):
         super().__init__(responses)
 
 
+def _rows(total: int, size: int, *flights: tuple[str, str]) -> dict[str, Any]:
+    """`flights`는 (편명, 예정시각 HHMM). 조회일은 2026-09-29, 다음날은 `+HHMM`."""
+    page = _page(total=str(total), size=str(size))
+    template = page["response"]["body"]["items"]["item"]
+    items = []
+    for flight, hhmm in flights:
+        item = dict(template)
+        day = "20260930" if hhmm.startswith("+") else "20260929"
+        item.update(flightid=flight, fid="000123" + flight,
+                    scheduledatetime=day + hhmm.lstrip("+"))
+        items.append(item)
+    page["response"]["body"]["items"] = {"item": items} if items else None
+    return page
+
+
+def _empty() -> dict[str, Any]:
+    return _rows(0, 2)
+
+
+def _windows(session: FakeSession) -> list[tuple[str | None, str | None]]:
+    return [(c.params.get("from_time"), c.params.get("to_time")) for c in session.calls]
+
+
 async def test_gateway_reads_clamped_pages_and_both_directions() -> None:
     arrival = _page(flight="KE002")
     row = arrival["response"]["body"]["items"]["item"]
     row["arrAirportCode"] = row.pop("arrvAirportCode")
     session = GatewaySession([
-        _page(total="2"),  # 하루 총건수가 한 페이지를 넘는다 → 페이지 대신 시간 구간으로 읽는다.
-        _page(total="1"),
-        _page(total="1", flight="KE003", scheduled="202609291300"),
+        # 하루 총건수가 한 페이지를 넘는다 → 2페이지 대신 예정시각 구간으로 읽는다.
+        _rows(3, 2, ("KE001", "0930"), ("KE009", "1000")),
+        _rows(3, 2, ("KE001", "0930"), ("KE009", "1000")),  # 0000~2359: 10:00 이전만 받는다.
+        _rows(2, 2, ("KE009", "1000"), ("KE003", "1300")),  # 1000~2359: 다 들어온다.
         arrival,
     ])
     async with KrairportClient(kac_service_key="test-key", session=session, retries=0) as client:
         flights = await client.kac.flight_status(
             airport_code="GMP", searchday="20260929", max_pages=4
         )
-    assert [f.flight_id for f in flights] == ["KE001", "KE003", "KE002"]
-    assert [str(f.direction) for f in flights] == ["departure", "departure", "arrival"]
+    assert [f.flight_id for f in flights] == ["KE001", "KE009", "KE003", "KE002"]
+    assert [str(f.direction) for f in flights] == ["departure"] * 3 + ["arrival"]
     assert flights[0].flight_unique_id == "000123KE001"
     assert flights[0].scheduled_at.isoformat() == "2026-09-29T09:30:00+09:00"
     assert flights[0].departure_airport_name == "김포"
     assert flights[0].arrival_airport_name == "제주"
-    assert flights[0].arrival_airport_code == flights[2].arrival_airport_code == "CJU"
+    assert flights[0].arrival_airport_code == flights[3].arrival_airport_code == "CJU"
     assert flights[0].line_type == "국내"
     assert flights[0].raw["masterflightid"] == "KE001"
     assert flights[0].master_flight_id == "KE001"
     assert all(c.params["pageNo"] == 1 for c in session.calls)
     assert all(c.params["numOfRows"] == 100 for c in session.calls)
-    assert [(c.params.get("from_time"), c.params.get("to_time")) for c in session.calls] == [
-        (None, None), ("0000", "1159"), ("1200", "2359"), (None, None),
-    ]
+    assert _windows(session) == [(None, None), ("0000", "2359"), ("1000", "2359"), (None, None)]
     assert [c.url.rsplit("/", 1)[1] for c in session.calls] == [
         "depart", "depart", "depart", "arrival",
     ]
 
 
-def _empty() -> dict[str, Any]:
-    page = _page(total="0")
-    page["response"]["body"]["items"] = None
-    return page
+async def test_gateway_cursor_needs_about_one_call_per_page_of_rows() -> None:
+    """붐비는 날(방향당 약 300편)도 구간 수가 행 수/페이지 크기 수준이라 예산 20회 안이다."""
+    def day(count: int) -> list[tuple[str, str]]:
+        return [(f"KE{n:04d}", f"{6 + n * 16 // count:02d}{(n * 7) % 60:02d}")
+                for n in range(count)]
 
+    rows = sorted(day(300), key=lambda item: item[1])
 
-async def test_gateway_splits_crowded_window_until_each_fits_one_page() -> None:
-    session = GatewaySession([
-        _page(total="3"),
-        _page(total="2"),  # 0000-1159도 넘친다 → 0000-0559, 0600-1159로 나눈다.
-        _page(total="1", flight="KE010", scheduled="202609290500"),
-        _page(total="1", flight="KE011", scheduled="202609290930"),
-        _page(total="1", flight="KE012", scheduled="202609291300"),
-        _empty(),
-    ])
+    def window(start: str) -> dict[str, Any]:
+        chosen = [row for row in rows if row[1] >= start][:100]
+        return _rows(sum(1 for row in rows if row[1] >= start), 100, *chosen)
+
+    responses: list[dict[str, Any]] = []
+    for _direction in range(2):
+        responses.append(_rows(300, 100, *rows[:100]))
+        start = "0000"
+        while True:
+            page = window(start)
+            responses.append(page)
+            items = page["response"]["body"]["items"]["item"]
+            if int(page["response"]["body"]["totalCount"]) <= 100:
+                break
+            start = max(item["scheduledatetime"][8:] for item in items)
+    session = GatewaySession(responses)
     async with KrairportClient(kac_service_key="test-key", session=session, retries=0) as client:
         flights = await client.kac.flight_status(airport_code="GMP", searchday="20260929")
-    assert [f.flight_id for f in flights] == ["KE010", "KE011", "KE012"]
-    assert [(c.params.get("from_time"), c.params.get("to_time")) for c in session.calls] == [
-        (None, None), ("0000", "1159"), ("0000", "0559"), ("0600", "1159"),
-        ("1200", "2359"), (None, None),
-    ]
+    assert len(flights) == 600
+    assert len(session.calls) <= 12
 
 
 async def test_gateway_unstable_page_order_is_not_read_by_pages() -> None:
     """2026-12-10 김포: 같은 예정시각 행이 페이지 경계에서 반복·누락됐다. 페이지 2를 읽지 않는다."""
     session = GatewaySession([
-        _page(total="2"),
-        _page(total="1"),
-        _page(total="1", flight="KE002", scheduled="202609291300"),
+        _rows(3, 2, ("KE001", "0930"), ("KE002", "1300")),
+        _rows(3, 2, ("KE001", "0930"), ("KE002", "1300")),
+        _rows(2, 2, ("KE003", "1300"), ("KE002", "1300")),
         _empty(),
     ])
     async with KrairportClient(kac_service_key="test-key", session=session, retries=0) as client:
         flights = await client.kac.flight_status(airport_code="GMP", searchday="20260929")
-    assert [f.flight_id for f in flights] == ["KE001", "KE002"]
+    assert [f.flight_id for f in flights] == ["KE001", "KE003", "KE002"]
     assert all(c.params["pageNo"] == 1 for c in session.calls)
 
 
-async def test_gateway_one_minute_window_over_one_page_fails() -> None:
-    pages = [_page(total="2")] + [_page(total="2") for _ in range(20)]
-    session = GatewaySession(pages)
+async def test_gateway_one_minute_over_one_page_fails() -> None:
+    session = GatewaySession([
+        _rows(3, 2, ("KE001", "0930"), ("KE002", "0930")),
+        _rows(3, 2, ("KE001", "0930"), ("KE002", "0930")),  # 0000~: 09:30 이전 행이 없다.
+        _rows(3, 2, ("KE001", "0930"), ("KE002", "0930")),  # 0930~: 같은 분이 한 페이지를 넘는다.
+    ])
     async with KrairportClient(kac_service_key="test-key", session=session, retries=0) as client:
         with pytest.raises(KrairportParseError, match="1분"):
-            await client.kac.flight_status(
-                airport_code="GMP", searchday="20260929", max_pages=100,
-            )
-    windows = [(c.params.get("from_time"), c.params.get("to_time")) for c in session.calls]
-    assert windows[-1][0] == windows[-1][1]
+            await client.kac.flight_status(airport_code="GMP", searchday="20260929")
+    assert _windows(session)[1:] == [("0000", "2359"), ("0930", "2359")]
+
+
+async def test_gateway_lost_row_fails_instead_of_returning_a_short_day() -> None:
+    session = GatewaySession([
+        _rows(4, 2, ("KE001", "0930"), ("KE002", "1000")),
+        # 정렬 가정이 깨져 09:00 편이 첫 응답에 없고 다음 구간(1000~)에도 오지 않는다.
+        _rows(4, 2, ("KE001", "0930"), ("KE002", "1000")),
+        _rows(2, 2, ("KE002", "1000"), ("KE003", "1300")),
+    ])
+    async with KrairportClient(kac_service_key="test-key", session=session, retries=0) as client:
+        with pytest.raises(KrairportParseError, match="합계"):
+            await client.kac.flight_status(airport_code="GMP", searchday="20260929")
 
 
 async def test_gateway_next_day_midnight_row_is_accepted_in_a_window() -> None:
     session = GatewaySession([
-        _page(total="2"),
-        _page(total="1"),
-        _page(total="1", flight="KE002", scheduled="202609300000"),
+        _rows(3, 2, ("KE001", "0930"), ("KE002", "2330")),
+        _rows(3, 2, ("KE001", "0930"), ("KE002", "2330")),
+        _rows(2, 2, ("KE002", "2330"), ("KE003", "+0010")),
         _empty(),
     ])
     async with KrairportClient(kac_service_key="test-key", session=session, retries=0) as client:
         flights = await client.kac.flight_status(airport_code="GMP", searchday="20260929")
-    assert flights[1].scheduled_at.isoformat() == "2026-09-30T00:00:00+09:00"
+    assert flights[-1].scheduled_at.isoformat() == "2026-09-30T00:10:00+09:00"
+
+
+@pytest.mark.parametrize("hhmm", ["+0100", "+2330"])
+async def test_gateway_late_next_day_row_is_rejected(hhmm: str) -> None:
+    session = GatewaySession([
+        _rows(3, 2, ("KE001", "0930"), ("KE002", "2330")),
+        _rows(3, 2, ("KE001", "0930"), ("KE002", "2330")),
+        _rows(2, 2, ("KE002", "2330"), ("KE003", hhmm)),
+    ])
+    async with KrairportClient(kac_service_key="test-key", session=session, retries=0) as client:
+        with pytest.raises(KrairportParseError, match="조회일"):
+            await client.kac.flight_status(airport_code="GMP", searchday="20260929")
 
 
 @pytest.mark.parametrize("method", ["departures", "arrivals", "flight_status"])
@@ -186,8 +243,9 @@ async def test_gateway_error_envelope_is_never_an_empty_success(method, code, er
 
 async def test_gateway_rejects_repeated_fid_even_when_schedule_changes():
     session = GatewaySession([
-        _page(total="2"), _page(total="1"), _page(total="1", scheduled="202609291300"),
-        _page(flight="KE002"),
+        _rows(3, 2, ("KE001", "0930"), ("KE002", "1000")),
+        _rows(3, 2, ("KE001", "0930"), ("KE002", "1000")),
+        _rows(2, 2, ("KE002", "1000"), ("KE001", "1300")),
     ])
     async with KrairportClient(kac_service_key="test-key", session=session, retries=0) as client:
         with pytest.raises(KrairportParseError, match="중복"):
@@ -267,17 +325,16 @@ async def test_gateway_rejects_invalid_page_metadata(field: str, value: Any) -> 
     ],
 )
 async def test_gateway_never_returns_partial_success(fault: str) -> None:
-    first = _page(total="1")
-    second = _page(total="1", flight="KE002", scheduled="202609291300")
+    second = _rows(2, 2, ("KE002", "1000"), ("KE003", "1300"))
     body = second["response"]["body"]
-    item = body["items"]["item"]
+    item = body["items"]["item"][1]
     if fault == "empty":
         body["items"] = None
     elif fault == "sum_mismatch":
-        body["totalCount"] = "0"
-        body["items"] = None
+        body["totalCount"] = "1"
+        body["items"]["item"] = body["items"]["item"][:1]
     elif fault == "outside_window":
-        item["scheduledatetime"] = "202609291100"
+        item["scheduledatetime"] = "202609290900"
     elif fault == "other_day":
         item["scheduledatetime"] = "202609281300"
     elif fault == "wrong_page":
@@ -290,7 +347,8 @@ async def test_gateway_never_returns_partial_success(fault: str) -> None:
         item.pop("flightid")
     elif fault == "no_time":
         item.pop("scheduledatetime")
-    session = GatewaySession([_page(total="2"), first, second, _empty()])
+    first = _rows(3, 2, ("KE001", "0930"), ("KE002", "1000"))
+    session = GatewaySession([deepcopy(first), first, second, _empty()])
     async with KrairportClient(kac_service_key="test-key", session=session, retries=0) as client:
         with pytest.raises(KrairportParseError):
             await client.kac.flight_status(airport_code="GMP", searchday="20260929")
@@ -298,7 +356,8 @@ async def test_gateway_never_returns_partial_success(fault: str) -> None:
 
 
 async def test_gateway_budget_is_shared_between_directions() -> None:
-    session = GatewaySession([_page(total="2"), _page(total="1")])
+    first = _rows(3, 2, ("KE001", "0930"), ("KE002", "1000"))
+    session = GatewaySession([first, deepcopy(first)])
     async with KrairportClient(kac_service_key="test-key", session=session, retries=0) as client:
         with pytest.raises(KrairportParseError, match="예산"):
             await client.kac.flight_status(airport_code="GMP", searchday="20260929", max_pages=2)

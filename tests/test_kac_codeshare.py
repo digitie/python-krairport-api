@@ -69,8 +69,10 @@ async def test_codeshare_pair_survives_time_window_collection(direction: str) ->
         for row in [*pair, later]:
             row["io"] = "I"
             row["depAirportCode"], row["arrvAirportCode"] = "CJU", "GMP"
-    windowed = [_response(pair, size=2, total=3), _response(pair, size=2),
-                _response([later], size=2)]
+    # 한 페이지(2행)를 넘는 하루: 0000~ 구간은 공동운항 두 행(06:05)만 주므로
+    # 다음 구간을 06:05부터 연다.
+    windowed = [_response(pair, size=2, total=3), _response(pair, size=2, total=3),
+                _response([*pair, later], size=3, total=3)]
     responses = [_response([]), *windowed] if direction == "arrival" else [*windowed, _response([])]
     session = FakeSession(responses)
     async with KrairportClient(kac_service_key="offline-key", session=session, retries=0) as client:
@@ -193,10 +195,13 @@ async def test_same_fid_and_marketing_id_repeated_in_another_window_fail() -> No
     first = _pair()[0]
     second = deepcopy(first)
     second["scheduledatetime"] = "202610251300"
+    other = deepcopy(first)
+    other.update(fid="0000000000000099999999", flightid="7C101", masterflightid="",
+                 codeshare="N", scheduledatetime="202610250700")
     session = FakeSession([
-        _response([first], size=1, total=2),
-        _response([first], size=1),
-        _response([second], size=1),
+        _response([first, other], size=2, total=3),
+        _response([first, other], size=2, total=3),
+        _response([other, second], size=2, total=2),
     ])
     async with KrairportClient(kac_service_key="offline-key", session=session, retries=0) as client:
         with pytest.raises(KrairportParseError, match="중복"):
@@ -206,11 +211,15 @@ async def test_same_fid_and_marketing_id_repeated_in_another_window_fail() -> No
 
 async def test_codeshare_marketing_row_repeated_in_another_window_still_fails() -> None:
     first, marketing = _pair()
+    other = deepcopy(first)
+    other.update(fid="0000000000000099999999", flightid="7C101", masterflightid="",
+                 codeshare="N", scheduledatetime="202610250700")
     repeated = deepcopy(marketing)
     repeated["scheduledatetime"] = "202610251300"
     session = FakeSession([
-        _response([first, marketing], size=2, total=3), _response([first, marketing], size=2),
-        _response([repeated], size=2),
+        _response([first, marketing], size=2, total=4),
+        _response([first, marketing, other], size=3, total=4),
+        _response([other, repeated], size=3, total=2),
     ])
     async with KrairportClient(kac_service_key="offline-key", session=session, retries=0) as client:
         with pytest.raises(KrairportParseError, match="중복"):

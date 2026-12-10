@@ -167,13 +167,17 @@ class KacClient:
     ) -> list[Flight]:
         """조회일의 출발·도착을 빠짐없이 읽고, 불완전하면 실패한다.
 
-        KAC 게이트웨이는 같은 예정시각 행의 순서를 페이지마다 다르게 정해, 여러 페이지를 넘기면
-        경계에서 행이 반복되고 다른 행이 빠진다(2026-12-10 김포 실측: 출발 1편·도착 3편 누락).
-        그래서 하루가 한 페이지를 넘으면 페이지를 넘기지 않고
-        `from_time`/`to_time`(예정시각, 양끝 포함) 구간을
-        한 페이지에 들어올 때까지 반으로 나눠 읽는다.
-        구간 총건수의 합이 하루 총건수와 다르거나, 행이 요청 구간·조회일 밖이거나,
-        1분 구간조차 한 페이지를 넘으면 오류다.
+        KAC 게이트웨이는 같은 예정시각 행의 순서를 페이지마다 다르게 정해,
+        여러 페이지를 넘기면 경계에서 행이 반복되고 다른 행이 빠진다
+        (2026-12-10 김포 실측: 출발 1편·도착 3편 누락).
+        그래서 하루가 한 페이지를 넘으면 2페이지를 읽지 않고
+        `from_time`/`to_time`(예정시각, 양끝 포함) 구간으로 앞에서부터 읽는다.
+        넘친 응답에서는 가장 늦은 예정시각 분(`t`)보다 이른 행만 받고 다음 구간을 `t`부터 연다.
+        같은 분의 행은 한 응답 안에서만 받는다.
+
+        받은 행이 정렬·필터 가정과 다르게 빠지거나 겹치면 실패한다. 행은 요청 구간 안이어야 하고,
+        같은 항공편이 두 번 오면 중복이며, 받은 행 수의 합이 하루 총건수와 같아야 한다.
+        한 분에 한 페이지를 넘는 행이 몰려도 실패한다.
 
         max_pages는 출발·도착을 합한 HTTP 조회 수 상한이다. HTTP 재시도는 별도다.
         """
@@ -213,24 +217,27 @@ class KacClient:
             rows, day_total, size = await page(operation, None)
             if day_total > size:
                 rows = []
-                windowed_total = 0
-                pending = [(0, 719), (720, 1439)]
-                while pending:
-                    window = pending.pop(0)
+                start = 0
+                while True:
+                    window = (start, LAST_MINUTE)
                     window_rows, window_total, window_size = await page(operation, window)
-                    if window_total > window_size:
-                        if window[0] == window[1]:
-                            raise KrairportParseError(
-                                "KAC 출도착 1분 구간이 한 페이지를 넘습니다: 불완전한 결과"
-                            )
-                        middle = (window[0] + window[1]) // 2
-                        pending[:0] = [(window[0], middle), (middle + 1, window[1])]
-                        continue
-                    for row in window_rows:
-                        _require_in_window(row, searchday, window)
-                    rows.extend(window_rows)
-                    windowed_total += window_total
-                if windowed_total != day_total:
+                    minutes = [_minute_in_window(row, searchday, window) for row in window_rows]
+                    if window_total <= window_size:
+                        rows.extend(window_rows)
+                        break
+                    cursor = max(minutes)
+                    if cursor <= start:
+                        raise KrairportParseError(
+                            "KAC 출도착 1분 구간이 한 페이지를 넘습니다: 불완전한 결과"
+                        )
+                    rows.extend(
+                        row for row, minute in zip(window_rows, minutes, strict=True)
+                        if minute < cursor
+                    )
+                    if cursor > LAST_MINUTE:
+                        break
+                    start = cursor
+                if len(rows) != day_total:
                     raise KrairportParseError("KAC 출도착 시간 구간 합계가 하루 총건수와 다릅니다.")
             identities: set[tuple[str, str, str]] = set()
             flights_by_fid: dict[str, Flight] = {}
@@ -502,23 +509,36 @@ def _hhmm(minute: int) -> str:
     return f"{minute // 60:02d}{minute % 60:02d}"
 
 
-def _require_in_window(row: Mapping[str, Any], searchday: str, window: tuple[int, int]) -> None:
-    """구간 조회 행의 예정시각이 조회일·요청 구간 안인지 확인한다(구간 사이 누락·중복 방지)."""
-    raw = str(first_value(
-        row, "scheduleDateTime", "scheduledatetime", "scheduleDatetime", "scheduletime",
-    ) or "").strip()
-    if not re.fullmatch(r"[0-9]{12}", raw):
-        raise KrairportParseError("KAC 출도착 구간 조회 행의 예정시각이 올바르지 않습니다.")
-    next_day = (datetime.strptime(searchday, "%Y%m%d") + timedelta(days=1)).strftime("%Y%m%d")
-    if raw[:8] == next_day:
-        # 조회일 자정 넘김 편(예: 다음날 00:00)은 어느 구간에 오는지 제공기관이 밝히지 않는다.
-        # 구간 위치는 따지지 않고, 구간 합계와 중복 검사로 누락·반복을 막는다.
-        return
-    if raw[:8] != searchday:
+LAST_MINUTE = 23 * 60 + 59
+#: 조회일 다음날 자정 넘김 편으로 받는 예정시각의 끝(다음날 00:59). 그보다 늦은 다음날 행은 오류다.
+NEXT_DAY_LAST_MINUTE = LAST_MINUTE + 60
+
+
+def _minute_in_window(row: Mapping[str, Any], searchday: str, window: tuple[int, int]) -> int:
+    """구간 조회 행의 예정시각을 조회일 0시 기준 분으로 바꾸고 요청 구간 안인지 확인한다.
+
+    다음날 00:00~00:59 행(자정 넘김 편)은 1440분 이후로 센다. 제공기관이 이 행을 어느 구간에 주는지
+    밝히지 않으므로 구간 위치는 따지지 않고 합계·중복 검사에 맡긴다.
+    """
+    try:
+        scheduled = parse_kst_datetime(first_value(
+            row, "scheduleDateTime", "scheduledatetime", "scheduleDatetime", "scheduletime",
+        ), require_time=True)
+    except ValueError:
+        scheduled = None
+    if scheduled is None:
+        # 원시 값은 메시지에 넣지 않는다(편명/예정시각 누락 오류와 같은 정책).
+        raise KrairportParseError("KAC 출도착 편명/예정시각이 없습니다.") from None
+    day = datetime.strptime(searchday, "%Y%m%d").date()
+    minute = scheduled.hour * 60 + scheduled.minute
+    after_midnight = minute + LAST_MINUTE + 1
+    if scheduled.date() == day + timedelta(days=1) and after_midnight <= NEXT_DAY_LAST_MINUTE:
+        return after_midnight
+    if scheduled.date() != day:
         raise KrairportParseError("KAC 출도착 구간 조회 행의 예정시각이 조회일과 다릅니다.")
-    minute = int(raw[8:10]) * 60 + int(raw[10:12])
     if not window[0] <= minute <= window[1]:
         raise KrairportParseError("KAC 출도착 구간 조회 행이 요청 시간 구간 밖입니다.")
+    return minute
 
 
 def _validate_shared_fid(
