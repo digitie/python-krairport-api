@@ -194,7 +194,7 @@ async def test_gateway_lost_row_fails_instead_of_returning_a_short_day() -> None
         _rows(2, 2, ("KE002", "1000"), ("KE003", "1300")),
     ])
     async with KrairportClient(kac_service_key="test-key", session=session, retries=0) as client:
-        with pytest.raises(KrairportParseError, match="합계"):
+        with pytest.raises(KrairportParseError, match="이어지지"):
             await client.kac.flight_status(airport_code="GMP", searchday="20260929")
 
 
@@ -208,6 +208,31 @@ async def test_gateway_next_day_midnight_row_is_accepted_in_a_window() -> None:
     async with KrairportClient(kac_service_key="test-key", session=session, retries=0) as client:
         flights = await client.kac.flight_status(airport_code="GMP", searchday="20260929")
     assert flights[-1].scheduled_at.isoformat() == "2026-09-30T00:10:00+09:00"
+
+
+async def test_gateway_missing_row_hidden_by_growing_total_fails() -> None:
+    """정렬이 깨진 응답에서 09:45 편이 빠지고 조회 중 편이 늘어도 마지막 합계로 가려지지 않는다."""
+    session = GatewaySession([
+        _rows(3, 2, ("KE001", "0930"), ("KE002", "1000")),
+        _rows(4, 2, ("KE001", "0930"), ("KE002", "1000")),
+        _rows(2, 2, ("KE002", "1000"), ("KE004", "1300")),
+    ])
+    async with KrairportClient(kac_service_key="test-key", session=session, retries=0) as client:
+        with pytest.raises(KrairportParseError, match="이어지지"):
+            await client.kac.flight_status(airport_code="GMP", searchday="20260929")
+
+
+async def test_gateway_next_day_row_in_overflowing_page_is_read_later() -> None:
+    session = GatewaySession([
+        _rows(3, 2, ("KE001", "2300"), ("KE002", "+0010")),
+        _rows(3, 2, ("KE001", "2300"), ("KE002", "+0010")),  # 넘침: 23:00 이전 행만 받는다.
+        _rows(3, 3, ("KE001", "2300"), ("KE003", "2330"), ("KE002", "+0010")),
+        _empty(),
+    ])
+    async with KrairportClient(kac_service_key="test-key", session=session, retries=0) as client:
+        flights = await client.kac.flight_status(airport_code="GMP", searchday="20260929")
+    assert [f.flight_id for f in flights] == ["KE001", "KE003", "KE002"]
+    assert _windows(session)[1:3] == [("0000", "2359"), ("2300", "2359")]
 
 
 @pytest.mark.parametrize("hhmm", ["+0100", "+2330"])

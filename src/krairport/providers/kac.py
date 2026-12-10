@@ -172,11 +172,12 @@ class KacClient:
         (2026-12-10 김포 실측: 출발 1편·도착 3편 누락).
         그래서 하루가 한 페이지를 넘으면 2페이지를 읽지 않고
         `from_time`/`to_time`(예정시각, 양끝 포함) 구간으로 앞에서부터 읽는다.
-        넘친 응답에서는 가장 늦은 예정시각 분(`t`)보다 이른 행만 받고 다음 구간을 `t`부터 연다.
-        같은 분의 행은 한 응답 안에서만 받는다.
+        넘친 응답에서는 조회일 행의 가장 늦은 예정시각 분(`t`)보다 이른 행만 받고
+        다음 구간을 `t`부터 연다. 같은 분의 행과 다음날 행은 넘치지 않은 응답에서만 받는다.
 
         받은 행이 정렬·필터 가정과 다르게 빠지거나 겹치면 실패한다. 행은 요청 구간 안이어야 하고,
-        같은 항공편이 두 번 오면 중복이며, 받은 행 수의 합이 하루 총건수와 같아야 한다.
+        다음 구간 총건수는 앞 구간 총건수에서 받은 행 수를 뺀 값이어야 하며, 같은 항공편이 두 번
+        오면 중복이고, 받은 행 수의 합이 하루 총건수와 같아야 한다.
         한 분에 한 페이지를 넘는 행이 몰려도 실패한다.
 
         max_pages는 출발·도착을 합한 HTTP 조회 수 상한이다. HTTP 재시도는 별도다.
@@ -218,24 +219,37 @@ class KacClient:
             if day_total > size:
                 rows = []
                 start = 0
+                expected_total: int | None = None
                 while True:
                     window = (start, LAST_MINUTE)
                     window_rows, window_total, window_size = await page(operation, window)
+                    if expected_total is not None and window_total != expected_total:
+                        # 앞 구간에서 받지 않은 행 수가 다음 구간 총건수와 맞아야 한다.
+                        # 정렬 가정이 깨졌거나 조회 중 총건수가 바뀌면 여기서 멈춘다
+                        # (마지막 합계만으로는 누락과 추가가 서로 상쇄될 수 있다).
+                        raise KrairportParseError(
+                            "KAC 출도착 시간 구간 총건수가 이어지지 않습니다."
+                        )
                     minutes = [_minute_in_window(row, searchday, window) for row in window_rows]
                     if window_total <= window_size:
                         rows.extend(window_rows)
                         break
-                    cursor = max(minutes)
+                    # 다음날(자정 넘김) 행은 to_time 2359 뒤라 다시 열 수 없다.
+                    # 넘친 응답에서는 받지 않고, 조회일 행의 가장 늦은 분부터 다시 열어
+                    # 마지막 구간에서 받는다.
+                    cursor = max(
+                        (minute for minute in minutes if minute <= LAST_MINUTE), default=start
+                    )
                     if cursor <= start:
                         raise KrairportParseError(
                             "KAC 출도착 1분 구간이 한 페이지를 넘습니다: 불완전한 결과"
                         )
-                    rows.extend(
+                    accepted = [
                         row for row, minute in zip(window_rows, minutes, strict=True)
                         if minute < cursor
-                    )
-                    if cursor > LAST_MINUTE:
-                        break
+                    ]
+                    rows.extend(accepted)
+                    expected_total = window_total - len(accepted)
                     start = cursor
                 if len(rows) != day_total:
                     raise KrairportParseError("KAC 출도착 시간 구간 합계가 하루 총건수와 다릅니다.")
