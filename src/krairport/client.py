@@ -248,7 +248,7 @@ class KrairportClient:
     ) -> FlightStatusReport:
         """조회일(KST) 출발·도착 전체. ICN은 IIAC DeOdp, 그 외는 KAC 출도착 GW로 보낸다.
 
-        두 공급자 모두 페이지를 끝까지 읽고 페이지가 불완전하면 실패한다.
+        IIAC는 페이지를, KAC는 예정시각 구간을 끝까지 읽고 페이지가 불완전하면 실패한다.
         공동운항 판매편은 행 그대로 보존하고 `master_flight_id`로 대표 운항편을 알린다.
         IIAC는 행 하나의 이탈을 그 행만 버리고 `dropped_rows`에 센다(`strict=True`면 실패).
         KAC GW는 원래대로 행 이탈도 실패다.
