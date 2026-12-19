@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass, is_dataclass
 from datetime import date, datetime
 from typing import Any, cast
+from urllib.parse import quote
 
 from pydantic import BaseModel
 
@@ -36,6 +37,8 @@ SENSITIVE_KEYS = {
     "apikey",
     "servicekey",
     "service_key",
+    "kac_service_key",
+    "iiac_service_key",
     "access_token",
     "refresh_token",
 }
@@ -115,7 +118,7 @@ async def debug_call(client: Any, function_name: str, **input_data: Any) -> Debu
             parsed=None,
             processed=None,
             trace=trace,
-            error=_error_to_dict(exc),
+            error=_error_to_dict(exc, secrets=_client_secrets(client)),
         )
 
 
@@ -163,8 +166,29 @@ def _raw_body_from_processed(processed: Any) -> Any:
     return jsonable(processed)
 
 
-def _error_to_dict(exc: Exception) -> dict[str, Any]:
+def _client_secrets(client: Any) -> tuple[str, ...]:
+    secrets: list[str] = []
+    config = getattr(client, "config", None)
+    for attr in ("kac_service_key", "iiac_service_key"):
+        value = getattr(config, attr, None)
+        if isinstance(value, str) and value.strip():
+            secrets.append(value.strip())
+    for provider_attr in ("kac", "iiac"):
+        provider = getattr(client, provider_attr, None)
+        http = getattr(provider, "_http", None)
+        key = getattr(http, "_service_key", None)
+        if isinstance(key, str) and key.strip():
+            secrets.append(key.strip())
+    return tuple(dict.fromkeys(secrets))
+
+
+def _error_to_dict(exc: Exception, *, secrets: tuple[str, ...] = ()) -> dict[str, Any]:
+    message = str(exc)
+    for secret in secrets:
+        message = message.replace(secret, "<REDACTED>").replace(
+            quote(secret, safe=""), "<REDACTED>"
+        )
     return {
         "type": type(exc).__name__,
-        "message": str(exc),
+        "message": message,
     }

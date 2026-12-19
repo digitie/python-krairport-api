@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
-from datetime import date
+from datetime import date, datetime
+from pathlib import Path
 from typing import Any, TypeVar
 
 from krairport._drift import SchemaDriftMode, validate_schema_drift_mode
 from krairport._http import DEFAULT_MAX_RETRY_AFTER, SessionLike
 from krairport._ratelimit import AsyncTokenBucket
 from krairport._routing import provider_for_airport
+from krairport._time import KST
 from krairport.airports import get_airport, list_airports, nearest_airport
 from krairport.config import KrairportConfig
 from krairport.debug import DebugRun, debug_call
@@ -69,6 +71,8 @@ class KrairportClient:
             timeout=timeout,
             retries=retries,
         )
+        self._owns_kac = kac_client is None
+        self._owns_iiac = iiac_client is None
         self.kac = kac_client or KacClient(
             kac_service_key,
             session=session,
@@ -88,15 +92,16 @@ class KrairportClient:
             schema_drift=schema_drift,
         )
 
-        self.kac._http.rate_limiter = self.rate_limiter
-        self.iiac._http.rate_limiter = self.rate_limiter
+        if rate_limiter is not None:
+            self.kac._http.rate_limiter = self.rate_limiter
+            self.iiac._http.rate_limiter = self.rate_limiter
 
     @classmethod
     def from_env(
         cls,
         *,
         service_key_name: str = "DATA_GO_KR_SERVICE_KEY",
-        env_file: str | None = None,
+        env_file: str | Path | None = None,
         **kwargs: Any,
     ) -> KrairportClient:
         config = KrairportConfig.from_env(
@@ -122,10 +127,16 @@ class KrairportClient:
         await self.aclose()
 
     async def aclose(self) -> None:
-        for provider_client in (self.kac, self.iiac):
-            close = getattr(provider_client, "aclose", None)
-            if callable(close):
-                await close()
+        try:
+            if self._owns_kac:
+                close = getattr(self.kac, "aclose", None)
+                if callable(close):
+                    await close()
+        finally:
+            if self._owns_iiac:
+                close = getattr(self.iiac, "aclose", None)
+                if callable(close):
+                    await close()
 
     async def departures(
         self,
@@ -446,7 +457,7 @@ class KrairportClient:
                 page_no=page_no,
                 num_of_rows=num_of_rows,
             )
-        if airport_code.upper() == "CJU":
+        if airport_code.strip().upper() == "CJU":
             return await self.kac.jeju_taxi_wait(page_no=page_no, num_of_rows=num_of_rows)
         return []
 
@@ -580,6 +591,8 @@ class KrairportClient:
             raise ValueError("page_no must be greater than 0")
         if num_of_rows <= 0:
             raise ValueError("num_of_rows must be greater than 0")
+        if max_pages is not None and max_pages <= 0:
+            raise ValueError("max_pages must be greater than 0")
         page = page_no
         scanned_pages = 0
         while True:
@@ -704,4 +717,4 @@ def _use_detailed(searchday: str | None, explicit: bool | None) -> bool:
         return explicit
     if searchday is None:
         return False
-    return searchday != date.today().strftime("%Y%m%d")
+    return searchday != datetime.now(KST).strftime("%Y%m%d")

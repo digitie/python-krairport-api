@@ -292,12 +292,15 @@ def _validate_decimal_degrees(value: float, *, kind: CoordinateKind | None) -> f
 
 
 def _is_missing_coordinate(value: Any, *, kind: CoordinateKind) -> bool:
-    number = to_float_or_none(value)
+    try:
+        number = to_float_or_none(value)
+    except ValueError:
+        return False
     if number is None:
         return False
     if kind == "latitude":
         return number <= -99.0
-    return number <= -180.0
+    return number < -180.0
 
 
 def _extract_hemisphere(value: str) -> str | None:

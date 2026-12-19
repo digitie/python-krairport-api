@@ -468,7 +468,11 @@ class KacClient:
             "cond[AIRPORT::EQ]": code,
         }
         data = await self._http.get_json(FLIGHT_STATUS_DETAIL_URL, params)
-        items = data.get("data", [])
+        items = data.get("data")
+        if items is None:
+            return []
+        if not isinstance(items, list):
+            raise KrairportParseError("KAC 상세 운항정보 data 필드가 배열이 아닙니다.")
         return [item for item in items if isinstance(item, dict)]
 
 
@@ -814,21 +818,24 @@ def _build_parking_status(
 def _build_airport_facility(
     row: Mapping[str, Any], *, requested_airport_code: str | None
 ) -> AirportFacility:
-    return AirportFacility(
-        provider=Provider.KAC,
-        airport_code=strip_or_none(first_value(row, "apcd", "airportCode"))
-        or requested_airport_code,
-        terminal=strip_or_none(first_value(row, "terminal", "terminalId")),
-        name=str(first_value(row, "facilityNm", "facilityName", "name") or ""),
-        category=strip_or_none(first_value(row, "lclas", "category", "facilityType")),
-        floor=strip_or_none(first_value(row, "floor", "floorInfo")),
-        location=strip_or_none(first_value(row, "loc", "location", "area")),
-        address=address_from_mapping(row),
-        business_hours=strip_or_none(first_value(row, "operTime", "businessHours")),
-        telephone=strip_or_none(first_value(row, "tel", "telephone", "phone")),
-        coordinate=Coordinate.from_mapping(row),
-        raw=dict(row),
-    )
+    try:
+        return AirportFacility(
+            provider=Provider.KAC,
+            airport_code=strip_or_none(first_value(row, "apcd", "airportCode"))
+            or requested_airport_code,
+            terminal=strip_or_none(first_value(row, "terminal", "terminalId")),
+            name=str(first_value(row, "facilityNm", "facilityName", "name") or ""),
+            category=strip_or_none(first_value(row, "lclas", "category", "facilityType")),
+            floor=strip_or_none(first_value(row, "floor", "floorInfo")),
+            location=strip_or_none(first_value(row, "loc", "location", "area")),
+            address=address_from_mapping(row),
+            business_hours=strip_or_none(first_value(row, "operTime", "businessHours")),
+            telephone=strip_or_none(first_value(row, "tel", "telephone", "phone")),
+            coordinate=Coordinate.from_mapping(row),
+            raw=dict(row),
+        )
+    except (TypeError, ValueError) as exc:
+        raise KrairportParseError(f"failed to parse KAC airport facility record: {exc}") from exc
 
 
 def _build_bus_route(

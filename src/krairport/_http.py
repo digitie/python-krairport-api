@@ -72,7 +72,15 @@ class HttpClient:
         rate_limiter: AsyncTokenBucket | None = None,
         max_retry_after: float = DEFAULT_MAX_RETRY_AFTER,
     ) -> None:
-        if not math.isfinite(max_retry_after) or max_retry_after < 0:
+        if isinstance(timeout, bool) or not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError("timeout must be a finite number > 0")
+        if isinstance(retries, bool) or not isinstance(retries, int) or retries < 0:
+            raise ValueError("retries must be an integer >= 0")
+        if (
+            isinstance(max_retry_after, bool)
+            or not math.isfinite(max_retry_after)
+            or max_retry_after < 0
+        ):
             raise ValueError("max_retry_after must be a finite number >= 0")
         self.rate_limiter = rate_limiter if rate_limiter is not None else AsyncTokenBucket(max_rps)
         if session is not None and not inspect.iscoroutinefunction(session.get):
@@ -176,6 +184,14 @@ def _response_json(response: ResponseLike) -> dict[str, Any]:
     try:
         data = response.json()
     except ValueError as exc:
+        text = getattr(response, "text", "")
+        if isinstance(text, str) and text.lstrip().startswith("<"):
+            try:
+                xml_data = parse_xml(text)
+            except KrairportParseError:
+                xml_data = None
+            if isinstance(xml_data, Mapping) and "OpenAPI_ServiceResponse" in xml_data:
+                _raise_for_data_result(xml_data)
         raise KrairportParseError(f"failed to parse JSON response: {exc}") from exc
     if not isinstance(data, dict):
         raise KrairportParseError("JSON response root is not an object")
@@ -248,8 +264,10 @@ def _raise_for_status(response: ResponseLike, *, retry_after: float | None = Non
 
 def _raise_for_data_result(data: Mapping[str, Any]) -> None:
     header = _find_header(data)
-    code = str(header.get("resultCode", "")).strip()
-    message = str(header.get("resultMsg", "")).strip()
+    raw_code = header.get("resultCode")
+    raw_message = header.get("resultMsg")
+    code = "" if raw_code is None else str(raw_code).strip()
+    message = "" if raw_message is None else str(raw_message).strip()
     if not code or code in {"00", "0", "NORMAL_CODE"}:
         return
     upper = f"{code} {message}".upper()
