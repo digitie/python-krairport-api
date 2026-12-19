@@ -149,7 +149,7 @@ class IiacClient:
         }
         data = await self._http.get_json(f"{base}/{operation}", params)
         rows = self._rows(data, fields.IIAC_FLIGHT)
-        return [_build_flight(row, direction=Direction.DEPARTURE) for row in rows]
+        return [_build_flight(row, direction=Direction.DEPARTURE, lang=lang) for row in rows]
 
     async def arrivals(
         self,
@@ -187,7 +187,7 @@ class IiacClient:
         }
         data = await self._http.get_json(f"{base}/{operation}", params)
         rows = self._rows(data, fields.IIAC_FLIGHT)
-        return [_build_flight(row, direction=Direction.ARRIVAL) for row in rows]
+        return [_build_flight(row, direction=Direction.ARRIVAL, lang=lang) for row in rows]
 
     async def flight_status(
         self,
@@ -604,10 +604,13 @@ def _extract_items(data: Mapping[str, Any]) -> list[dict[str, Any]]:
     if not isinstance(body, Mapping):
         return []
     items = body.get("items")
-    if items is None:
+    if items is None or (isinstance(items, str) and not items.strip()):
         return []
     if isinstance(items, Mapping):
-        candidates = as_list(items.get("item"))
+        inner = items.get("item")
+        if inner is None or (isinstance(inner, str) and not inner.strip()):
+            return []
+        candidates = as_list(inner)
     else:
         candidates = as_list(items)
 
@@ -619,9 +622,36 @@ def _extract_items(data: Mapping[str, Any]) -> list[dict[str, Any]]:
     return rows
 
 
-def _build_flight(row: Mapping[str, Any], *, direction: Direction) -> Flight:
+def _parse_codeshare(value: Any) -> bool | None:
+    text = strip_or_none(value)
+    if text is None:
+        return None
+    role = _CODESHARE_ROLES.get(text.upper())
+    if role is not None:
+        return role
+    return to_bool_or_none(text)
+
+
+def _build_flight(row: Mapping[str, Any], *, direction: Direction, lang: str = "K") -> Flight:
     try:
         flight_id = str(first_value(row, "flightId", "flight_id", "airFln", "airfln") or "")
+        departing = direction is Direction.DEPARTURE
+        counterpart_code = strip_or_none(first_value(row, "airportCode"))
+        counterpart_name = strip_or_none(first_value(row, "airport"))
+        explicit_dep_code = strip_or_none(
+            first_value(row, "departureAirportCode", "depAirportCode")
+        )
+        explicit_arr_code = strip_or_none(
+            first_value(row, "arrivedKor", "arrAirportCode", "destinationAirportCode")
+        )
+        dep_code = explicit_dep_code or (
+            "ICN" if departing else (counterpart_code or counterpart_name)
+        )
+        arr_code = explicit_arr_code or (
+            (counterpart_code or counterpart_name) if departing else "ICN"
+        )
+        remark = strip_or_none(row.get("remark"))
+        lang_upper = lang.upper()
         return Flight(
             provider=Provider.IIAC,
             airport_code="ICN",
@@ -631,24 +661,26 @@ def _build_flight(row: Mapping[str, Any], *, direction: Direction) -> Flight:
             airline_name=strip_or_none(
                 first_value(row, "airline", "airlineKorean", "airlineEnglish", "airlineNm")
             ),
-            airline_code=strip_or_none(first_value(row, "airlineCode", "airline")),
-            departure_airport_code=strip_or_none(
-                first_value(row, "airport", "departureAirportCode", "depAirportCode")
-            ),
-            arrival_airport_code=strip_or_none(
-                first_value(row, "arrivedKor", "arrAirportCode", "destinationAirportCode")
-            ),
+            airline_code=strip_or_none(first_value(row, "airlineCode")),
+            departure_airport_code=dep_code,
+            arrival_airport_code=arr_code,
+            departure_airport_name=None if departing else counterpart_name,
+            arrival_airport_name=counterpart_name if departing else None,
             scheduled_at=parse_kst_datetime(
                 first_value(row, "scheduleDateTime", "scheduledatetime", "scheduletime")
             ),
             estimated_at=parse_kst_datetime(
                 first_value(row, "estimatedDateTime", "estimateddatetime", "estimatedtime")
             ),
-            status_korean=strip_or_none(first_value(row, "remarkKor", "rmkKor", "statusKor")),
-            status_english=strip_or_none(first_value(row, "remarkEng", "rmkEng", "statusEng")),
+            status_korean=strip_or_none(first_value(row, "remarkKor", "rmkKor", "statusKor"))
+            or (remark if lang_upper == "K" else None),
+            status_english=strip_or_none(first_value(row, "remarkEng", "rmkEng", "statusEng"))
+            or (remark if lang_upper == "E" else None),
             terminal=strip_or_none(first_value(row, "terminalid", "terminalId", "terminal")),
             gate=strip_or_none(first_value(row, "gatenumber", "gateNumber", "gate")),
-            codeshare=to_bool_or_none(first_value(row, "codeshare", "cdsrYn")),
+            codeshare=_parse_codeshare(first_value(row, "codeshare", "cdsrYn")),
+            master_flight_id=strip_or_none(row.get("masterflightid")),
+            line_type=strip_or_none(row.get("typeOfFlight")),
             raw=dict(row),
         )
     except (TypeError, ValueError) as exc:
@@ -964,32 +996,40 @@ def _build_flight_schedule(row: Mapping[str, Any], *, direction: Direction) -> F
 
 
 def _build_service_destination(row: Mapping[str, Any]) -> ServiceDestination:
-    return ServiceDestination(
-        airport_code=strip_or_none(first_value(row, "airportCode", "airport_code", "iata")),
-        airport_name=strip_or_none(first_value(row, "airport", "airportName", "airportNm")),
-        city_code=strip_or_none(first_value(row, "cityCode", "city_code")),
-        city_name=strip_or_none(first_value(row, "city", "cityName", "cityNm")),
-        country_name=strip_or_none(first_value(row, "country", "countryName", "countryNm")),
-        coordinate=Coordinate.from_mapping(row),
-        raw=dict(row),
-    )
+    try:
+        return ServiceDestination(
+            airport_code=strip_or_none(first_value(row, "airportCode", "airport_code", "iata")),
+            airport_name=strip_or_none(first_value(row, "airport", "airportName", "airportNm")),
+            city_code=strip_or_none(first_value(row, "cityCode", "city_code")),
+            city_name=strip_or_none(first_value(row, "city", "cityName", "cityNm")),
+            country_name=strip_or_none(first_value(row, "country", "countryName", "countryNm")),
+            coordinate=Coordinate.from_mapping(row),
+            raw=dict(row),
+        )
+    except (TypeError, ValueError) as exc:
+        raise KrairportParseError(
+            f"failed to parse IIAC service destination record: {exc}"
+        ) from exc
 
 
 def _build_facility(row: Mapping[str, Any]) -> AirportFacility:
-    return AirportFacility(
-        provider=Provider.IIAC,
-        airport_code="ICN",
-        terminal=strip_or_none(first_value(row, "terminal", "terminalid", "terno")),
-        name=str(first_value(row, "facility_nm", "facilityName", "name", "shopName") or ""),
-        category=strip_or_none(first_value(row, "category", "lclas", "facilityType")),
-        floor=strip_or_none(first_value(row, "floor", "floorInfo")),
-        location=strip_or_none(first_value(row, "location", "loc", "area")),
-        address=address_from_mapping(row),
-        business_hours=strip_or_none(first_value(row, "operTime", "businessHours", "hours")),
-        telephone=strip_or_none(first_value(row, "tel", "telephone", "phone")),
-        coordinate=Coordinate.from_mapping(row),
-        raw=dict(row),
-    )
+    try:
+        return AirportFacility(
+            provider=Provider.IIAC,
+            airport_code="ICN",
+            terminal=strip_or_none(first_value(row, "terminal", "terminalid", "terno")),
+            name=str(first_value(row, "facility_nm", "facilityName", "name", "shopName") or ""),
+            category=strip_or_none(first_value(row, "category", "lclas", "facilityType")),
+            floor=strip_or_none(first_value(row, "floor", "floorInfo")),
+            location=strip_or_none(first_value(row, "location", "loc", "area")),
+            address=address_from_mapping(row),
+            business_hours=strip_or_none(first_value(row, "operTime", "businessHours", "hours")),
+            telephone=strip_or_none(first_value(row, "tel", "telephone", "phone")),
+            coordinate=Coordinate.from_mapping(row),
+            raw=dict(row),
+        )
+    except (TypeError, ValueError) as exc:
+        raise KrairportParseError(f"failed to parse IIAC facility record: {exc}") from exc
 
 
 def _validate_path_part(value: str) -> None:

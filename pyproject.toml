@@ -32,7 +32,6 @@ dev = [
   "pytest>=8",
   "pytest-asyncio>=0.24",
   "pytest-cov>=6",
-  "responses>=0.25",
   "ruff>=0.5",
   "mypy>=1.10",
 ]
@@ -65,6 +64,6 @@ addopts = "-m 'not live_kac and not live_iiac'"
 testpaths = ["tests"]
 pythonpath = ["src"]
 markers = [
-  "live_kac: tests that call the real KAC APIs and require KAC_SERVICE_KEY",
-  "live_iiac: tests that call the real IIAC APIs and require IIAC_SERVICE_KEY",
+  "live_kac: tests that call the real KAC APIs and require DATA_GO_KR_SERVICE_KEY or KAC_SERVICE_KEY",
+  "live_iiac: tests that call the real IIAC APIs and require DATA_GO_KR_SERVICE_KEY or IIAC_SERVICE_KEY",
 ]

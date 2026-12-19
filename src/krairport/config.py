@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 DEFAULT_TIMEOUT = 10.0
@@ -15,8 +15,8 @@ DATA_GO_KR_SERVICE_KEY = "DATA_GO_KR_SERVICE_KEY"
 class KrairportConfig:
     """명시 인자, 환경변수, 로컬 `.env` 파일에서 읽은 런타임 설정."""
 
-    kac_service_key: str | None = None
-    iiac_service_key: str | None = None
+    kac_service_key: str | None = field(default=None, repr=False)
+    iiac_service_key: str | None = field(default=None, repr=False)
     timeout: float = DEFAULT_TIMEOUT
     retries: int = DEFAULT_RETRIES
 
@@ -64,7 +64,8 @@ def _load_env_files(env_file: str | Path | None) -> dict[str, str]:
 def _default_env_paths() -> list[Path]:
     cwd = Path.cwd().resolve()
     paths: list[Path] = []
-    for directory in (cwd, *cwd.parents):
+    # 상위 디렉터리부터 현재 작업 디렉터리 순서로 읽어 가까운 .env/.env.local이 우선한다.
+    for directory in reversed((cwd, *cwd.parents)):
         for filename in (".env", ".env.local"):
             path = directory / filename
             if path not in paths:

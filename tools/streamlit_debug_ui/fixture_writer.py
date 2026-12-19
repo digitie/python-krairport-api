@@ -18,6 +18,7 @@ DEFAULT_ASSERTION = {
     "required_fields": [],
 }
 _SAFE_FILENAME = re.compile(r"[^0-9A-Za-z가-힣._-]+")
+_SAFE_FUNCTION_NAME = re.compile(r"^[A-Za-z0-9_]+$")
 
 
 def slugify(value: str) -> str:
@@ -93,7 +94,12 @@ def save_fixture(
         assertion=assertion,
         library_version=library_version,
     )
-    fixture_dir = Path(base_dir) / function_name
+    if not _SAFE_FUNCTION_NAME.fullmatch(function_name):
+        raise ValueError(f"unsafe function_name: {function_name!r}")
+    base_path = Path(base_dir).resolve()
+    fixture_dir = (base_path / function_name).resolve()
+    if not fixture_dir.is_relative_to(base_path):
+        raise ValueError(f"fixture path escapes base_dir: {function_name!r}")
     fixture_dir.mkdir(parents=True, exist_ok=True)
     fixture_path = fixture_dir / f"{fixture['name']}.json"
 
