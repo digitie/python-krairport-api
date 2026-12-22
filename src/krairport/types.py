@@ -3,21 +3,21 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, Literal, TypeAlias
+from typing import Any, Literal
 
 from krairport.enums import Airport, Direction, Provider
 
-ProviderCode: TypeAlias = Literal["kac", "iiac"]
-DirectionCode: TypeAlias = Literal["arrival", "departure"]
-AirportCodeText: TypeAlias = str
+ProviderCode = Literal["kac", "iiac"]
+DirectionCode = Literal["arrival", "departure"]
+AirportCodeText = str
 
-ProviderLike: TypeAlias = Provider | ProviderCode | str
-DirectionLike: TypeAlias = Direction | DirectionCode | str
-AirportCodeLike: TypeAlias = Airport | AirportCodeText
+ProviderLike = Provider | ProviderCode | str
+DirectionLike = Direction | DirectionCode | str
+AirportCodeLike = Airport | AirportCodeText
 
-RawRecord: TypeAlias = Mapping[str, Any]
-CoordinateTuple: TypeAlias = tuple[float, float]
-GeoJsonPosition: TypeAlias = tuple[float, float]
+RawRecord = Mapping[str, Any]
+CoordinateTuple = tuple[float, float]
+GeoJsonPosition = tuple[float, float]
 
 __all__ = [
     "AirportCodeLike",

@@ -5,15 +5,15 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Mapping
-from typing import Any, Literal, TypeAlias
+from typing import Any, Literal
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 
 from krairport._convert import first_value, strip_or_none, to_float_or_none
 
-CoordinateKind: TypeAlias = Literal["latitude", "longitude"]
-CoordinateTuple: TypeAlias = tuple[float, float]
-GeoJsonPosition: TypeAlias = tuple[float, float]
+CoordinateKind = Literal["latitude", "longitude"]
+CoordinateTuple = tuple[float, float]
+GeoJsonPosition = tuple[float, float]
 
 _HEMISPHERE_SIGNS = {"N": 1, "E": 1, "S": -1, "W": -1}
 _HEMISPHERE_WORDS = {"NORTH": "N", "EAST": "E", "SOUTH": "S", "WEST": "W"}

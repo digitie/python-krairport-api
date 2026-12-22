@@ -90,6 +90,7 @@
 
 ## Unreleased
 
+- Python 기준을 3.12로 올렸다(`requires-python >=3.12`). 쓰는 앱이 모두 3.12다. CI도 3.12 하나로 돌린다. 공개 API와 해석 결과는 그대로다.
 - HTTP transport를 `requests`에서 `httpx` 기반 sync/async client로 전환.
 - `AsyncKrairportClient`, `KrairportClient.aio()`, context manager, `KrairportConfig` 추가.
 - `from_env()`가 process env와 로컬 `.env` / `.env.local`의 서비스키를 공백 제거 후 로드하도록 보강.
