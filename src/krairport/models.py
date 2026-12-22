@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
 from datetime import datetime
-from typing import Any, Generic, Literal, TypeVar
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -29,10 +29,7 @@ class KrairportModel(BaseModel):
         return self.model_dump_json()
 
 
-T = TypeVar("T")
-
-
-class PaginatedResult(KrairportModel, Generic[T]):
+class PaginatedResult[T](KrairportModel):
     """Uniform page container for provider list/search responses."""
 
     total: int = 0

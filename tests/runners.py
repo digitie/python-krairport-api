@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from typing import Any, TypeAlias
+from typing import Any
 
 import krairport.providers.iiac as iiac_provider
 import krairport.providers.kac as kac_provider
@@ -9,10 +9,10 @@ from krairport._routing import provider_for_airport
 from krairport.debug import jsonable
 from krairport.enums import Direction, Provider, normalize_direction
 
-FixtureCase: TypeAlias = Mapping[str, Any]
-ParsedResult: TypeAlias = Any
-ParseFunc: TypeAlias = Callable[[FixtureCase], ParsedResult]
-ProcessFunc: TypeAlias = Callable[[ParsedResult, FixtureCase], Any]
+FixtureCase = Mapping[str, Any]
+ParsedResult = Any
+ParseFunc = Callable[[FixtureCase], ParsedResult]
+ProcessFunc = Callable[[ParsedResult, FixtureCase], Any]
 
 
 def parse_departures(case: FixtureCase) -> Any:
